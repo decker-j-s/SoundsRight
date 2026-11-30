@@ -30,7 +30,7 @@ SECRETS_FILE = HERE / "Keyboard" / "Secrets.swift"
 SCHEMA = {
     "type": "object",
     "properties": {
-        "verdict": {"type": "string", "enum": ["natural", "not_natural", "error"]},
+        "verdict": {"type": "string", "enum": ["natural", "not_natural", "error", "unclear"]},
         "corrected": {"type": "string"},
         "changes": {
             "type": "array",
@@ -62,13 +62,15 @@ def load_api_key():
     sys.exit("No API key. Paste it into Keyboard/Secrets.swift (or set ANTHROPIC_API_KEY).")
 
 
-def check(client, model, effort, message):
-    """Ask Claude about one message. Returns the parsed JSON dict."""
+def check(client, model, effort, message, tone="casual"):
+    """Ask Claude about one message. Returns the parsed JSON dict.
+    Same as the app: casual sends just the message; polite/formal add a tone line."""
+    content = message if tone == "casual" else f"[tone: {tone}]\n{message}"
     response = client.messages.create(
         model=model,
         max_tokens=4000,
         system=PROMPT_FILE.read_text(encoding="utf-8"),
-        messages=[{"role": "user", "content": message}],
+        messages=[{"role": "user", "content": content}],
         output_config={"effort": effort, "format": {"type": "json_schema", "schema": SCHEMA}},
     )
     if response.stop_reason == "refusal":
@@ -80,7 +82,11 @@ def check(client, model, effort, message):
 
     # The guardrail (same as the keyboard): natural verdict or no actual
     # change means ✓ with no changes, whatever else the model said.
-    if result["verdict"] == "natural" or result["corrected"] == message:
+    # "unclear" (couldn't tell what the message means) is checked first,
+    # same as the app, so it never turns into ✓.
+    if result["verdict"] == "unclear":
+        result.update(corrected=message, changes=[])
+    elif result["verdict"] == "natural" or result["corrected"] == message:
         result.update(verdict="natural", corrected=message, changes=[])
     return result
 
@@ -106,16 +112,18 @@ def terminal_diff(original, corrected):
 
 
 def read_tests(path):
-    """Lines look like `message | natural` or `message | fix`. # starts a comment."""
+    """Lines look like `message | natural`, `message | fix`, or `message | fix | polite`. # starts a comment."""
     tests = []
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        message, _, label = line.rpartition("|")
-        if not message:  # no label
-            message, label = label, ""
-        tests.append((message.strip(), label.strip().lower()))
+        # "message | label" or "message | label | tone" (tone defaults to casual)
+        parts = [p.strip() for p in line.split("|")]
+        message = parts[0]
+        label = parts[1].lower() if len(parts) > 1 else ""
+        tone = parts[2].lower() if len(parts) > 2 else "casual"
+        tests.append((message, label, tone))
     return tests
 
 
@@ -124,11 +132,13 @@ def outcome(label, verdict):
     if label == "natural":
         return "ok" if verdict == "natural" else "FALSE ALARM"  # the worst kind of mistake
     if label == "fix":
-        return "ok" if verdict != "natural" else "MISSED"
+        return "ok" if verdict in ("not_natural", "error") else "MISSED"
+    if label == "unclear":
+        return "ok" if verdict == "unclear" else "SHOULD BE UNCLEAR"
     return ""
 
 
-LABELS = {"natural": "✓ natural", "not_natural": "不太自然", "error": "有错"}
+LABELS = {"natural": "✓ natural", "not_natural": "不太自然", "error": "有错", "unclear": "? 看不懂"}
 
 
 def write_html(rows, model, path):
@@ -184,6 +194,7 @@ def write_html(rows, model, path):
   .badge {{ font-size:13px; font-weight:600; padding:2px 8px; border-radius:6px; }}
   .natural {{ background:#30a46c22; color:#30a46c; }} .not_natural {{ background:#f5a52422; color:#d18b00; }}
   .error, .failed {{ background:#e5484d22; color:#e5484d; }}
+  .unclear {{ background:#f5a52422; color:#d18b00; }}
   .flag {{ margin-left:8px; font-size:13px; font-weight:700; color:#e5484d; }}
   .expected {{ float:right; font-size:13px; color:var(--muted); }}
   .err {{ color:#e5484d; }}
@@ -198,13 +209,14 @@ def write_html(rows, model, path):
 def main():
     parser = argparse.ArgumentParser(description="Check Mandarin messages with the AccuracyKeyboard prompt.")
     parser.add_argument("messages", nargs="*", help="message(s) to check")
-    parser.add_argument("--file", help="test file: one `message | natural|fix` per line")
+    parser.add_argument("--file", help="test file: one `message | natural|fix|unclear` per line")
     parser.add_argument("--model", default="claude-haiku-5-5")
     parser.add_argument("--effort", default="medium", choices=["low", "medium", "high"])  # same as the keyboard
+    parser.add_argument("--tone", default="casual", choices=["casual", "polite", "formal"], help="tone for messages given on the command line")
     parser.add_argument("--out", default="results.html")
     args = parser.parse_args()
 
-    tests = [(m, "") for m in args.messages]
+    tests = [(m, "", args.tone) for m in args.messages]
     if args.file:
         tests += read_tests(args.file)
     if not tests:
@@ -212,10 +224,10 @@ def main():
 
     client = anthropic.Anthropic(api_key=load_api_key())
     rows = []
-    for message, label in tests:
+    for message, label, tone in tests:
         start = time.time()
         try:
-            result = check(client, args.model, args.effort, message)
+            result = check(client, args.model, args.effort, message, tone)
         except (anthropic.APIError, RuntimeError) as e:
             print(f"✗ {message}\n    {e}\n")
             rows.append({"message": message, "label": label, "verdict": "failed",
@@ -229,7 +241,8 @@ def main():
         rows.append({"message": message, "label": label, "verdict": verdict, "outcome": out, "result": result})
 
         flag = f"   ← {out}" if out not in ("", "ok") else ""
-        print(f"{LABELS[verdict]}  ({seconds:.1f}s){flag}")
+        tone_tag = f"  [{tone}]" if tone != "casual" else ""
+        print(f"{LABELS[verdict]}{tone_tag}  ({seconds:.1f}s){flag}")
         print(f"    {terminal_diff(message, result['corrected'])}")
         for c in result["changes"]:
             print(f"    {c['from'] or '—'} → {c['to'] or '—'}: {c['reason']}")
