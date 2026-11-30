@@ -8,12 +8,18 @@ final class CheckModel: ObservableObject {
     enum State: Equatable {
         case checking
         case natural
+        case unclear      // the model couldn't tell what the message means
         case suggestion(CheckResult)
         case failed(String)
     }
 
     @Published var state: State = .checking
     var original = ""
+
+    // Casual / Polite / Formal, remembered between checks (same idea as the iPhone).
+    @Published var tone: Tone = Tone(rawValue: UserDefaults.standard.string(forKey: "tone") ?? "") ?? .casual {
+        didSet { UserDefaults.standard.set(tone.rawValue, forKey: "tone") }
+    }
 
     private let speaker = AVSpeechSynthesizer()
 
@@ -75,11 +81,25 @@ final class ResultWindow {
         // Same call as the iPhone keyboard (ClaudeClient.swift is shared).
         Task { @MainActor in
             do {
-                let result = try await ClaudeClient.check(message)
-                model.state = result.isNatural(original: message) ? .natural : .suggestion(result)
+                let result = try await ClaudeClient.check(message, tone: model.tone)
+                if result.isUnclear {
+                    model.state = .unclear
+                } else if result.isNatural(original: message) {
+                    model.state = .natural
+                } else {
+                    model.state = .suggestion(result)
+                }
             } catch {
                 model.state = .failed(error.localizedDescription)
             }
+        }
+    }
+
+    // Switching tone while a result is showing re-checks the same message.
+    private func toneChanged() {
+        switch model.state {
+        case .natural, .unclear, .suggestion: check(model.original)
+        default: break
         }
     }
 
@@ -93,7 +113,8 @@ final class ResultWindow {
         if panel == nil {
             let view = ResultView(model: model,
                                   onCopy: { [weak self] text in self?.replace(with: text) },
-                                  onClose: { [weak self] in self?.close() })
+                                  onClose: { [weak self] in self?.close() },
+                                  onToneChange: { [weak self] in self?.toneChanged() })
             let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 320),
                             styleMask: [.titled, .closable, .fullSizeContentView],
                             backing: .buffered, defer: false)
@@ -129,7 +150,9 @@ final class ResultWindow {
             var frame = panel.frameRect(forContentRect: NSRect(origin: .zero, size: size))
             frame.origin.x = panel.frame.minX
             frame.origin.y = panel.frame.maxY - frame.height   // keep the top edge fixed
-            panel.setFrame(frame, display: true, animate: false)
+            // Smoothly resize if the window is already on screen; jump straight to
+            // size when it first appears.
+            panel.setFrame(frame, display: true, animate: panel.isVisible)
         }
     }
 

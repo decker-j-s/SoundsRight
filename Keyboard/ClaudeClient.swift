@@ -39,7 +39,7 @@ enum ClaudeClient {
     static let schema: [String: Any] = [
         "type": "object",
         "properties": [
-            "verdict": ["type": "string", "enum": ["natural", "not_natural", "error"]],
+            "verdict": ["type": "string", "enum": ["natural", "not_natural", "error", "unclear"]],
             "corrected": ["type": "string"],
             "changes": [
                 "type": "array",
@@ -60,7 +60,12 @@ enum ClaudeClient {
         "additionalProperties": false,
     ]
 
-    static func check(_ message: String) async throws -> CheckResult {
+    static func check(_ message: String, tone: Tone = .casual) async throws -> CheckResult {
+        // Casual sends just the message (same as before tones existed).
+        // Polite/Formal put a tone line first; prompt.md says it's not part
+        // of the message.
+        let content = tone == .casual ? message : "[tone: \(tone.rawValue)]\n" + message
+
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
         request.httpMethod = "POST"
         request.timeoutInterval = 30
@@ -72,7 +77,7 @@ enum ClaudeClient {
             "model": model,
             "max_tokens": 4000,
             "system": systemPrompt,
-            "messages": [["role": "user", "content": message]],
+            "messages": [["role": "user", "content": content]],
             "output_config": [
                 // "medium": thinks longer only when something needs fixing.
                 // Natural messages stay ~2s; fixes take ~2–5s. Tested: catches

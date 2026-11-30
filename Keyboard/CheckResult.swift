@@ -1,12 +1,20 @@
 import Foundation
 
+// Who you're writing to. Shared by the iPhone and Mac switch.
+// `String` raw values ("casual"…) are what gets saved and sent to the model.
+enum Tone: String, CaseIterable, Identifiable {
+    case casual, polite, formal
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }   // "Casual", "Polite", "Formal"
+}
+
 // The JSON the model sends back. Same shape as check.py:
 // { verdict, corrected, changes: [{from, to, reason}], native_version }
 //
 // `Codable` lets Swift turn JSON into this struct automatically.
 // `CodingKeys` maps the snake_case JSON name to a Swift-style name.
 struct CheckResult: Codable, Equatable {
-    let verdict: String          // "natural", "not_natural" or "error"
+    let verdict: String          // "natural", "not_natural", "error" or "unclear"
     let corrected: String
     let changes: [Change]
     let nativeVersion: String
@@ -38,8 +46,14 @@ struct CheckResult: Codable, Equatable {
     // The guardrail from check.py: if the model says "natural", or its
     // corrected text is identical to what the user wrote, we show ✓ and
     // no changes, whatever else it returned.
+    //
+    // "unclear" (the model couldn't tell what the message means) is checked
+    // first: its corrected text is the original too, and without this it
+    // would wrongly show as ✓ natural.
+    var isUnclear: Bool { verdict == "unclear" }
+
     func isNatural(original: String) -> Bool {
-        verdict == "natural" || corrected == original
+        !isUnclear && (verdict == "natural" || corrected == original)
     }
 
     // The changes to show on screen, cleaned up in case the model slips:

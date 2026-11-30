@@ -20,7 +20,9 @@ class KeyboardViewController: UIInputViewController {
             onGlobe: { [weak self] in self?.advanceToNextInputMode() },
             onCheck: { [weak self] in self?.check() },
             onReplace: { [weak self] text in self?.replace(with: text) },
-            onUndo: { [weak self] previous in self?.undo(to: previous) }
+            onUndo: { [weak self] previous in self?.undo(to: previous) },
+            onToneChange: { [weak self] in self?.toneChanged() },
+            onHeight: { [weak self] height in self?.measuredHeight(height) }
         )
 
         // Put the SwiftUI view inside this UIKit controller.
@@ -40,32 +42,28 @@ class KeyboardViewController: UIInputViewController {
         ])
         host.didMove(toParent: self)
 
-        // Whenever the result changes, resize the keyboard to fit it.
+        // Size the keyboard to what it's showing. Results report their real,
+        // measured height (onHeight below), so cards stack right up to the
+        // Check button with no gap. The "checking" screen has a fixed size and
+        // its card simply fills it. Resizing is instant: animating the
+        // keyboard's container looked worse and broke Check (see CLAUDE.md).
         stateWatcher = model.$state.sink { [weak self] state in
-            self?.heightConstraint?.constant = Self.height(for: state)
+            if case .checking = state { self?.setHeight(Self.checkingHeight) }
         }
     }
 
-    // How tall the keyboard should be for what it's showing.
-    // Compact for simple screens; taller for corrections, so the
-    // change cards and the "Native speaker" card fit without scrolling.
-    private static func height(for state: KeyboardModel.State) -> CGFloat {
-        guard case .suggestion(let result) = state else { return 280 }
-        let sentenceIsLong = result.corrected.count > 20
-        var height: CGFloat = sentenceIsLong ? 240 : 215   // badge + sentence card + buttons
-        for change in result.displayChanges {               // one card per change, by size
-            switch change.size {
-            case .tiny:   height += 70
-            case .medium: height += 95
-            case .long:   height += 135
-            }
-        }
-        if !result.nativeVersion.isEmpty && result.nativeVersion != result.corrected {
-            height += 86                                    // native speaker card (sentence + pinyin)
-        }
-        // Never more than about half the screen: past this it would cover your
-        // chat, so the result scrolls inside the keyboard instead.
-        return min(height, 400)
+    private static let checkingHeight: CGFloat = 215
+    private static let maxHeight: CGFloat = 430   // about half the screen; longer results scroll
+
+    // Called by CheckView with the measured height of switch + cards + buttons.
+    private func measuredHeight(_ height: CGFloat) {
+        if case .checking = model.state { return }   // checking uses its fixed size
+        setHeight(min(max(height.rounded(.up), 150), Self.maxHeight))
+    }
+
+    private func setHeight(_ height: CGFloat) {
+        guard let constraint = heightConstraint, abs(constraint.constant - height) > 1 else { return }
+        constraint.constant = height
     }
 
     // The full message exactly as it was read when Check was tapped
@@ -121,11 +119,26 @@ class KeyboardViewController: UIInputViewController {
             messageInBox = whole
             model.original = text
             do {
-                let result = try await ClaudeClient.check(text)
-                model.state = result.isNatural(original: text) ? .natural : .suggestion(result)
+                let result = try await ClaudeClient.check(text, tone: model.tone)
+                if result.isUnclear {
+                    model.state = .unclear
+                } else if result.isNatural(original: text) {
+                    model.state = .natural
+                } else {
+                    model.state = .suggestion(result)
+                }
             } catch {
                 model.state = .failed(error.localizedDescription)
             }
+        }
+    }
+
+    // Switching tone while a result is showing checks the same message
+    // again in the new tone. Otherwise it just applies to the next Check.
+    private func toneChanged() {
+        switch model.state {
+        case .natural, .unclear, .suggestion: check()
+        default: break
         }
     }
 

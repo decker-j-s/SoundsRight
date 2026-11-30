@@ -11,6 +11,7 @@ final class KeyboardModel: ObservableObject {
         case idle
         case checking
         case natural
+        case unclear                      // the model couldn't tell what the message means
         case suggestion(CheckResult)
         case replaced(previous: String)   // after Replace; `previous` is what Undo restores
         case failed(String)
@@ -18,6 +19,12 @@ final class KeyboardModel: ObservableObject {
 
     @Published var state: State = .idle
     var original = ""   // the message as it was when the user tapped Check
+
+    // Casual / Polite / Formal. Saved on the phone so it stays picked
+    // next time you open the keyboard (`didSet` runs every time it changes).
+    @Published var tone: Tone = Tone(rawValue: UserDefaults.standard.string(forKey: "tone") ?? "") ?? .casual {
+        didSet { UserDefaults.standard.set(tone.rawValue, forKey: "tone") }
+    }
 
     // Kept here (not inside `speak`) so it isn't thrown away mid-sentence.
     private let speaker = AVSpeechSynthesizer()
@@ -39,35 +46,80 @@ struct CheckView: View {
     let onCheck: () -> Void
     let onReplace: (String) -> Void   // swap in corrected (or native) text
     let onUndo: (String) -> Void      // put back what the user had typed
+    let onToneChange: () -> Void      // re-check when the tone switch changes
+    let onHeight: (CGFloat) -> Void   // the measured height everything needs
 
     // Card color: white in light mode, dark gray in dark mode.
     private let cardColor = Color(uiColor: .secondarySystemGroupedBackground)
 
     var body: some View {
-        VStack(spacing: 10) {
-            ScrollView {
-                content
-                    .frame(maxWidth: .infinity)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-                    // A new `id` per state makes SwiftUI treat each result as a
-                    // fresh view, so the transition above plays every time.
-                    .id(stateID)
+        VStack(spacing: 8) {
+            // Casual · Polite · Formal (small: you don't change it often)
+            Picker("Tone", selection: $model.tone) {
+                ForEach(Tone.allCases) { tone in Text(tone.label).tag(tone) }
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.small)
+            .onChange(of: model.tone) { onToneChange() }
+            .measureHeight("picker")
+
+            if model.state == .checking {
+                // Drawn outside the ScrollView with a plain fade: inside it, with
+                // the slide-in, the pulsing dots' animation didn't start on device.
+                checkingCard
+                    .transition(.opacity)
+            } else {
+                ScrollView {
+                    content
+                        .frame(maxWidth: .infinity)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        // A new `id` per state makes SwiftUI treat each result as a
+                        // fresh view, so the transition above plays every time.
+                        .id(stateID)
+                        // Measure the real height of the stacked cards, tagged with
+                        // this state so a result that's fading out isn't counted.
+                        .measureHeight("content-\(stateID)")
+                }
             }
             buttons
+                .measureHeight("buttons")
         }
         .padding(.horizontal, 10)
         .padding(.top, 10)
         .padding(.bottom, 6)
+        // Add up the measured pieces and tell the keyboard how tall to be,
+        // so cards stack right up to the Check button with no gap.
+        .onPreferenceChange(HeightsKey.self) { heights in
+            guard let content = heights["content-\(stateID)"],
+                  let picker = heights["picker"], let buttons = heights["buttons"] else { return }
+            // top padding + switch + gap + cards + gap + buttons + bottom padding
+            onHeight(10 + picker + 8 + content + 8 + buttons + 6)
+        }
         .animation(.spring(duration: 0.35), value: model.state)
         // A small vibration when a result arrives.
         .sensoryFeedback(trigger: model.state) { _, new in
             switch new {
             case .natural: return .success
-            case .suggestion: return .warning
+            case .suggestion, .unclear: return .warning
             case .failed: return .error
             default: return nil
             }
         }
+    }
+
+    // "检查中…" with pulsing dots. Fills the (normal, checking-sized) space.
+    private var checkingCard: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 30, weight: .bold))
+                .foregroundStyle(.secondary)
+                .symbolEffect(.variableColor.iterative, options: .repeating)
+            Text("检查中…")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(cardColor, in: RoundedRectangle(cornerRadius: 14))
     }
 
     private var stateID: String {
@@ -75,6 +127,7 @@ struct CheckView: View {
         case .idle: return "idle"
         case .checking: return "checking"
         case .natural: return "natural"
+        case .unclear: return "unclear"
         case .suggestion(let r): return "suggestion-\(r.corrected)"
         case .replaced: return "replaced"
         case .failed(let m): return "failed-\(m)"
@@ -109,21 +162,44 @@ struct CheckView: View {
                     .foregroundStyle(.secondary)
             }
 
-        case .natural:
+        case .unclear:
             centeredCard {
-                Image(systemName: "checkmark")
+                Image(systemName: "questionmark")
                     .font(.system(size: 26, weight: .bold))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(.orange)
                     .frame(width: 54, height: 54)
-                    .background(.green.opacity(0.15), in: Circle())
+                    .background(.orange.opacity(0.15), in: Circle())
                     .transition(.scale)
-                Text("很自然！")
+                Text("看不懂")
                     .font(.title3.weight(.semibold))
-                Text("Sounds natural. Send it.")
+                Text("Couldn't understand this message.\nCheck what you typed and try again.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+
+        case .natural:
+            // One compact row: ✓  很自然！ / Sounds natural …  🔊
+            HStack(spacing: 12) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(.green)
+                    .frame(width: 42, height: 42)
+                    .background(.green.opacity(0.15), in: Circle())
+                    .transition(.scale)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("很自然！")
+                        .font(.headline)
+                    Text(model.tone == .casual ? "Sounds natural. Send it." : "Fits a \(model.tone.rawValue) tone. Send it.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
                 speakButton(model.original)
             }
+            .padding(14)
+            .background(cardColor, in: RoundedRectangle(cornerRadius: 14))
+            .appearIn(order: 0)
 
         case .replaced:
             centeredCard {
@@ -168,6 +244,14 @@ struct CheckView: View {
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
                         .background(color.opacity(0.15), in: Capsule())
+                    if model.tone != .casual {        // reminder of which tone was used
+                        Text(model.tone.label)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(.secondary.opacity(0.15), in: Capsule())
+                    }
                     Spacer()
                     Text(result.displayChanges.count == 1 ? "1 change" : "\(result.displayChanges.count) changes")
                         .font(.caption2)
@@ -180,15 +264,18 @@ struct CheckView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
             .background(cardColor, in: RoundedRectangle(cornerRadius: 14))
+            .appearIn(order: 0)
 
             // One small card per change: 不 bù → 没 méi + the reason
-            ForEach(result.displayChanges, id: \.self) { change in
+            ForEach(Array(result.displayChanges.enumerated()), id: \.element) { index, change in
                 changeRow(change)
+                    .appearIn(order: index + 1)
             }
 
             // How a native speaker might say it, with buttons to hear it or send it instead.
             if !result.nativeVersion.isEmpty && result.nativeVersion != result.corrected {
                 nativeCard(result.nativeVersion)
+                    .appearIn(order: result.displayChanges.count + 1)
             }
         }
     }
@@ -372,7 +459,7 @@ struct CheckView: View {
     // A rounded card with its contents stacked and centered.
     private func centeredCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(spacing: 8, content: content)
-            .frame(maxWidth: .infinity, minHeight: 150)
+            .frame(maxWidth: .infinity, minHeight: 96)   // compact: no big empty box
             .padding(14)
             .background(cardColor, in: RoundedRectangle(cornerRadius: 14))
     }
@@ -416,4 +503,44 @@ struct KeyStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.8 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
+}
+
+// Measuring helpers: each tagged piece reports its real height up to
+// CheckView, which adds them up (see onPreferenceChange in `body`).
+struct HeightsKey: PreferenceKey {
+    static var defaultValue: [String: CGFloat] = [:]
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+extension View {
+    func measureHeight(_ name: String) -> some View {
+        background(GeometryReader { proxy in
+            Color.clear.preference(key: HeightsKey.self, value: [name: proxy.size.height])
+        })
+    }
+}
+
+// Cards fade in and drift up a few points, one after another (`order` 0, 1, 2…),
+// so a result appears as a quick, smooth reveal instead of all at once.
+// Only animates our own content; the keyboard's size isn't touched.
+struct AppearIn: ViewModifier {
+    let order: Int
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : 10)
+            .onAppear {
+                withAnimation(.easeOut(duration: 0.3).delay(0.05 + Double(order) * 0.07)) {
+                    shown = true
+                }
+            }
+    }
+}
+
+extension View {
+    func appearIn(order: Int) -> some View { modifier(AppearIn(order: order)) }
 }

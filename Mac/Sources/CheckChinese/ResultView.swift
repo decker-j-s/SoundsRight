@@ -6,6 +6,7 @@ struct ResultView: View {
     @ObservedObject var model: CheckModel
     let onCopy: (String) -> Void
     let onClose: () -> Void
+    let onToneChange: () -> Void
 
     // A light tint of the text color: a lighter gray in dark mode, a slightly
     // darker gray in light mode, so cards always stand out from the window.
@@ -13,6 +14,17 @@ struct ResultView: View {
 
     var body: some View {
         VStack(spacing: 10) {
+            // Casual · Polite · Formal
+            Picker("Tone", selection: $model.tone) {
+                ForEach(Tone.allCases) { tone in Text(tone.label).tag(tone) }
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.small)
+            .labelsHidden()
+            .frame(width: 240)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onChange(of: model.tone) { onToneChange() }
+
             content
                 .frame(maxWidth: .infinity)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -41,21 +53,44 @@ struct ResultView: View {
                 Text(model.original).font(.title3).padding(.top, 4)
             }
 
-        case .natural:
+        case .unclear:
             centeredCard {
-                Image(systemName: "checkmark")
+                Image(systemName: "questionmark")
                     .font(.system(size: 24, weight: .bold))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(.orange)
                     .frame(width: 50, height: 50)
-                    .background(.green.opacity(0.15), in: Circle())
-                Text("很自然！").font(.title3.weight(.semibold))
-                Text("Sounds natural. Send it.").foregroundStyle(.secondary)
-                HStack {
-                    Text(model.original).font(.title3)
-                    speakButton(model.original)
-                }
-                .padding(.top, 4)
+                    .background(.orange.opacity(0.15), in: Circle())
+                Text("看不懂").font(.title3.weight(.semibold))
+                Text("Couldn't understand this message. Check what you typed and try again.")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Text(model.original).font(.title3).padding(.top, 4)
             }
+
+        case .natural:
+            // Same compact row as the iPhone: ✓  很自然！ / your message  🔊
+            HStack(spacing: 12) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(.green)
+                    .frame(width: 42, height: 42)
+                    .background(.green.opacity(0.15), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("很自然！").font(.headline)
+                    Text(model.tone == .casual ? "Sounds natural. Send it." : "Fits a \(model.tone.rawValue) tone. Send it.")
+                        .foregroundStyle(.secondary)
+                    Text(model.original)
+                        .font(.title3)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 2)
+                }
+                Spacer()
+                speakButton(model.original)
+            }
+            .padding(14)
+            .background(cardColor, in: RoundedRectangle(cornerRadius: 12))
+            .appearIn(order: 0)
 
         case .failed(let message):
             centeredCard {
@@ -86,6 +121,14 @@ struct ResultView: View {
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
                         .background(color.opacity(0.15), in: Capsule())
+                    if model.tone != .casual {        // reminder of which tone was used
+                        Text(model.tone.label)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(.secondary.opacity(0.15), in: Capsule())
+                    }
                     Spacer()
                     speakButton(result.corrected)
                 }
@@ -96,13 +139,16 @@ struct ResultView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
             .background(cardColor, in: RoundedRectangle(cornerRadius: 12))
+            .appearIn(order: 0)
 
-            ForEach(result.displayChanges, id: \.self) { change in
+            ForEach(Array(result.displayChanges.enumerated()), id: \.element) { index, change in
                 changeRow(change)
+                    .appearIn(order: index + 1)
             }
 
             if !result.nativeVersion.isEmpty && result.nativeVersion != result.corrected {
                 nativeCard(result.nativeVersion)
+                    .appearIn(order: result.displayChanges.count + 1)
             }
         }
     }
@@ -269,4 +315,26 @@ struct ResultView: View {
         }
         return Text(line)
     }
+}
+
+// Same as the iPhone (CheckView.swift): cards fade in and drift up one after
+// another, so a result appears as a quick reveal instead of all at once.
+struct AppearIn: ViewModifier {
+    let order: Int
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : 10)
+            .onAppear {
+                withAnimation(.easeOut(duration: 0.3).delay(0.05 + Double(order) * 0.07)) {
+                    shown = true
+                }
+            }
+    }
+}
+
+extension View {
+    func appearIn(order: Int) -> some View { modifier(AppearIn(order: order)) }
 }
