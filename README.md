@@ -24,12 +24,13 @@ I'm learning Mandarin (3rd-year university Chinese plus a summer in Beijing). My
 
 ## What it does
 
-- **Three verdicts:** ✓ natural (no changes), 不太自然 (small fix), 有错 (real mistake)
+- **Three verdicts:** ✓ natural (no changes), 不太自然 (small fix), 有错 (real mistake), plus 看不懂 when a message doesn't make sense, instead of guessing
 - **Tracked changes:** deletions in red strikethrough, additions in green, on a character-level diff
 - **Each change explained:** `不 (bù) → 没 (méi)`: *Use 没, not 不, for things that didn't happen in the past.*
 - **Fill in the gaps:** type English where you don't know the word (我想 sign up 这个课) and it suggests the Chinese (报名, bàomíng), without leaving the conversation for a translator. English words & phrases people normally mix into texts (OK, call, app names) are left alone
 - **Replace / Undo:** swap the fix into the message box, or put the original back
 - **Native version:** how a native speaker might phrase it, with pinyin and a "Use this" button
+- **Tone switch: Casual · Polite · Formal.** Casual is texting friends. Polite is for a teacher, boss, or someone older: it catches 你 → 您, blunt requests, and missing apologies, without assuming who you're writing to. Formal is for emails. Plain sentences stay ✓ in every tone; only what's actually too casual gets fixed
 - **Listen:** speaker buttons read the sentence aloud with the built-in Mandarin voice
 
 ### iPhone: custom keyboard
@@ -50,14 +51,14 @@ message ──► Claude API (claude-haiku-5-5, structured JSON output)
 Design decisions I made along the way:
 
 - **The diff is computed in Swift, not by the model.** The model only returns the corrected sentence and reasons; the red/green view comes from Swift's `difference(from:)`, so what you see always matches what Replace inserts.
-- **Staying quiet beats over-correcting.** The prompt prioritizes leaving natural messages alone, and a guardrail treats "natural" or "corrected == original" as ✓ no matter what else the model returns. My test set tracks *false alarms* (natural messages that got changed) separately from missed mistakes.
+- **Staying quiet beats over-correcting.** The prompt prioritizes leaving natural messages alone, and a guardrail treats "natural" or "corrected == original" as ✓ no matter what else the model returns. It checks for 看不懂 first, so a message the model can't fix is never shown as ✓. My test set tracks *false alarms* (natural messages that got changed) separately from missed mistakes.
 - **Minimal edits at my level.** Corrections keep my words and grammar level; more idiomatic phrasing goes in the separate "native version".
 - **Structured outputs instead of forced tool use**, so the same code works across models.
 - **One shared core, two apps.** The Mac app links to the iPhone keyboard's prompt, API client, result model and diff (symlinks), so prompt or model changes apply to both. Only the UI is platform-specific.
 - **Privacy:** the API is only called when I tap Check or press the shortcut, never automatically.
 
 ### Testing the prompt
-`check.py` runs the exact same prompt and JSON schema against a labeled test set (`tests.txt`, each line `message | natural` or `message | fix`) and writes an HTML report with the red/green view. I used it to tune the prompt and to choose the model and effort level (Haiku at medium effort: 23/23 on the test set, about 2 s per natural message).
+`check.py` runs the exact same prompt and JSON schema against a labeled test set (`tests.txt`, each line `message | natural`, `message | fix`, or `message | unclear`, optionally with a tone: `message | fix | polite`) and writes an HTML report with the red/green view. I used it to tune the prompt and to choose the model and effort level (Haiku at medium effort: 44/44 on the test set, about 2 s per natural message).
 
 ```bash
 python3 check.py --file tests.txt                 # run the test set
