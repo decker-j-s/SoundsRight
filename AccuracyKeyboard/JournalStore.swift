@@ -6,6 +6,10 @@ import Combine
 final class JournalStore: ObservableObject {
     @Published private(set) var entries: [JournalEntry] = []
 
+    // Load right away, so the very first screen already has your mistakes
+    // (otherwise the Journal flashes its empty screen for a split second).
+    init() { reload() }
+
     /// Re-read the file. Called whenever the app comes to the front, because
     /// the keyboard keeps saving new corrections while the app is closed.
     func reload() {
