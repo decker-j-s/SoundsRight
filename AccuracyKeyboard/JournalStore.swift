@@ -57,6 +57,27 @@ final class JournalStore: ObservableObject {
         entries.filter { $0.items.contains { $0.point == point } }
     }
 
+    // MARK: - Practice
+
+    /// Past mistakes to redo: the ones whose language points come up most
+    /// often in your journal, then the most recent. One per message.
+    func redoSet(limit: Int = 5) -> [JournalEntry] {
+        // How often each point appears across the whole journal.
+        var pointCounts: [String: Int] = [:]
+        for entry in entries {
+            for point in Set(entry.items.compactMap(\.point)) { pointCounts[point, default: 0] += 1 }
+        }
+        func score(_ e: JournalEntry) -> Int {
+            Set(e.items.compactMap(\.point)).map { pointCounts[$0] ?? 0 }.max() ?? 0
+        }
+        var seen = Set<String>()
+        return entries
+            .filter { seen.insert($0.original).inserted }          // skip repeats of the same message
+            .sorted { score($0) != score($1) ? score($0) > score($1) : $0.date > $1.date }
+            .prefix(limit)
+            .map { $0 }
+    }
+
     private func group(_ list: [JournalEntry], where include: (JournalEntry.Item) -> Bool) -> [Pattern] {
         var byPoint: [String: [JournalEntry]] = [:]
         for entry in list {

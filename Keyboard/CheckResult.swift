@@ -86,3 +86,10 @@ enum Tags {
         "missing word", "tone", "english gap", "other",
     ]
 }
+
+/// The grader's answer for one Practice › Redo attempt.
+struct GradeResult: Codable, Equatable {
+    let verdict: String      // "correct" | "not_natural" | "error" | "different" | "unclear"
+    let reason: String       // about what the learner typed, in English
+    let corrected: String    // their answer with the fewest edits to make it right
+}

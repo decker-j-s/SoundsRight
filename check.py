@@ -3,6 +3,7 @@
   python3 check.py "我昨天不去学校"            check one or more messages
   python3 check.py --file tests.txt            check a test file, write results.html
   python3 check.py --model claude-sonnet-5-5 --file tests.txt   compare models
+  python3 check.py --grade grade-tests.txt     test the Practice "redo" grader
 
 Uses the same prompt (Keyboard/prompt.md), JSON shape and guardrail as the
 iPhone keyboard. The API key comes from ANTHROPIC_API_KEY, or else from
@@ -70,6 +71,63 @@ SCHEMA = {
     "required": ["verdict", "corrected", "changes", "native_version"],
     "additionalProperties": False,
 }
+
+
+# Practice › Redo grader (same as ClaudeClient.grade in the app).
+GRADE_PROMPT_FILE = HERE / "Keyboard" / "grade-prompt.md"
+GRADE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "verdict": {"type": "string", "enum": ["correct", "not_natural", "error", "different", "unclear"]},
+        "reason": {"type": "string"},
+        "corrected": {"type": "string"},
+    },
+    "required": ["verdict", "reason", "corrected"],
+    "additionalProperties": False,
+}
+
+
+def grade(client, model, effort, original, saved_fix, tone, answer):
+    """Grade a redo answer. Same user message layout as the app."""
+    user = f"ORIGINAL: {original}\nSAVED FIX: {saved_fix}\nTONE: {tone}\nANSWER: {answer}"
+    response = client.messages.create(
+        model=model, max_tokens=2000, system=GRADE_PROMPT_FILE.read_text(encoding="utf-8"),
+        messages=[{"role": "user", "content": user}],
+        output_config={"effort": effort, "format": {"type": "json_schema", "schema": GRADE_SCHEMA}},
+    )
+    if response.stop_reason in ("refusal", "max_tokens"):
+        raise RuntimeError(f"stopped: {response.stop_reason}")
+    return json.loads(next(block.text for block in response.content if block.type == "text"))
+
+
+def run_grade_tests(client, model, effort, path):
+    """Test file lines: original | saved fix | tone | answer | expected
+    expected = correct, fix (not_natural or error both count), different or unclear."""
+    cases = []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        cases.append([part.strip() for part in line.split("|")])
+    passed, times = 0, []
+    for original, saved_fix, tone, answer, expected in cases:
+        start = time.time()
+        try:
+            r = grade(client, model, effort, original, saved_fix, tone, answer)
+        except (anthropic.APIError, RuntimeError) as e:
+            print(f"✗ {answer}: {e}")
+            continue
+        times.append(time.time() - start)
+        got = r["verdict"]
+        ok = got == expected or (expected == "fix" and got in ("not_natural", "error"))
+        passed += ok
+        mark = "  " if ok else "✗ "
+        print(f"{mark}{answer}  [{tone}]  expected {expected}, got {got}  ({times[-1]:.1f}s)")
+        print(f"     Q: {original}   {r['reason']}")
+        if got in ("not_natural", "error") and r["corrected"] != answer:
+            print(f"     → {r['corrected']}")
+    avg = sum(times) / len(times) if times else 0
+    print(f"\n{passed}/{len(cases)} as expected   ({model}, effort {effort}, avg {avg:.1f}s)")
 
 
 def load_api_key():
@@ -251,7 +309,12 @@ def main():
     parser.add_argument("--tags", action="store_true", help="also label corrections like the mistake journal does")
     parser.add_argument("--tone", default="casual", choices=["casual", "polite", "formal"], help="tone for messages given on the command line")
     parser.add_argument("--out", default="results.html")
+    parser.add_argument("--grade", help="grader test file: `original | saved fix | tone | answer | expected` per line")
     args = parser.parse_args()
+
+    if args.grade:
+        run_grade_tests(anthropic.Anthropic(api_key=load_api_key()), args.model, args.effort, args.grade)
+        return
 
     tests = [(m, "", args.tone) for m in args.messages]
     if args.file:

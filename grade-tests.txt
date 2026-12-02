@@ -1,0 +1,62 @@
+# Practice › Redo grader tests:  original | saved fix | tone | answer | expected
+# expected: correct, error (错: wrong again or meaning changed), fix (not_natural or error), different (unrelated message), unclear
+# Run: python3 check.py --grade grade-tests.txt
+
+# Time word placement: other valid fixes, meaning changes, unfixed
+我很累了昨天 | 我昨天很累了 | casual | 我昨天很累 | correct
+我很累了昨天 | 我昨天很累了 | casual | 昨天我很累 | correct
+我很累了昨天 | 我昨天很累了 | casual | 我昨天不累 | error
+我很累了昨天 | 我昨天很累了 | casual | 我今天很累 | error
+我很累了昨天 | 我昨天很累了 | casual | 我喜欢吃饭 | different
+我很累了昨天 | 我昨天很累了 | casual | 我很累昨天 | error
+我想要去中国在明年 | 我想要明年去中国 | casual | 明年我想去中国 | correct
+我想要去中国在明年 | 我想要明年去中国 | casual | 我明年想去中国 | correct
+我想要去中国在明年 | 我想要明年去中国 | casual | 我想要去中国明年 | error
+我想要去中国在明年 | 我想要明年去中国 | casual | 我明年想去日本 | error
+明天下午我们见面在咖啡店吧 | 明天下午我们在咖啡店见面吧 | casual | 明天下午在咖啡店见吧 | correct
+明天下午我们见面在咖啡店吧 | 明天下午我们在咖啡店见面吧 | casual | 明天下午我们见面在咖啡店 | error
+明天下午我们见面在咖啡店吧 | 明天下午我们在咖啡店见面吧 | casual | 明天下午我们在图书馆见面吧 | error
+
+# 不 vs 没
+他上周不来上课 | 他上周没来上课 | casual | 他上周没有来上课 | correct
+他上周不来上课 | 他上周没来上课 | casual | 上周他没来上课 | correct
+他上周不来上课 | 他上周没来上课 | casual | 他下周不来上课 | error
+他上周不来上课 | 他上周没来上课 | casual | 他上周来上课了 | error
+他上周不来上课 | 他上周没来上课 | casual | 他上周不来上课 | error
+
+# English gaps and word choice
+你能 recommend 一家好吃的餐厅吗 | 你能推荐一家好吃的餐厅吗 | casual | 你可以推荐一家好吃的餐厅吗 | correct
+你能 recommend 一家好吃的餐厅吗 | 你能推荐一家好吃的餐厅吗 | casual | 有没有好吃的餐厅推荐一下 | correct
+你能 recommend 一家好吃的餐厅吗 | 你能推荐一家好吃的餐厅吗 | casual | 你能 recommend 一家餐厅吗 | error
+我想 book 一张两个人的桌子 | 我想订一张两个人的桌子 | casual | 我想订一张两人桌 | correct
+我想 book 一张两个人的桌子 | 我想订一张两个人的桌子 | casual | 我想订一张四个人的桌子 | error
+我想 book 一张两个人的桌子 | 我想订一张两个人的桌子 | casual | 我想买一张两个人的桌子 | error
+我很兴奋见你 | 我很期待见你 | casual | 好期待见到你 | correct
+我很兴奋见你 | 我很期待见你 | casual | 我很期待见到你 | correct
+我很兴奋见你 | 我很期待见你 | casual | 我很兴奋见到你 | error
+
+# Tone: right meaning but wrong tone should not pass
+我们见面明天吧 | 我们明天见面吧 | casual | 明天见面呗 | correct
+我们见面明天吧 | 我们明天见面吧 | casual | 尊敬的朋友，我们明日会面如何？ | fix
+老师，我明天不可以来上课 | 老师，不好意思，我明天不能来上课了 | polite | 老师，抱歉，我明天没法来上课了 | correct
+老师，我明天不可以来上课 | 老师，不好意思，我明天不能来上课了 | polite | 老师我明天不来了哈 | fix
+老师，我明天不可以来上课 | 老师，不好意思，我明天不能来上课了 | polite | 老师，我明天不可以来上课 | error
+我想请问你什么时候有时间开会 | 请问您什么时候方便开会？ | formal | 您好，请问您哪天方便开会？ | correct
+我想请问你什么时候有时间开会 | 请问您什么时候方便开会？ | formal | 你啥时候有空开会啊 | fix
+我想请问你什么时候有时间开会 | 请问您什么时候方便开会？ | formal | 请问您什么时候方便吃饭？ | error
+
+# Wrong characters (typos / wrong pick from the pinyin list): 错, show the right characters
+我很累了昨天 | 我昨天很累了 | casual | 我昨天很类 | error
+他上周不来上课 | 他上周没来上课 | casual | 他上周没来上客 | error
+我想要去中国在明年 | 我想要明年去中国 | casual | 明年我想去中过 | error
+我们见面明天吧 | 我们明天见面吧 | casual | 我们明天见面把 | error
+你能 recommend 一家好吃的餐厅吗 | 你能推荐一家好吃的餐厅吗 | casual | 你能推见一家好吃的餐厅吗 | error
+我很兴奋见你 | 我很期待见你 | casual | 我很其待见到你 | error
+
+# Unrelated messages: these are the only "different" cases
+我想 book 一张两个人的桌子 | 我想订一张两个人的桌子 | casual | 你今天去哪儿了 | different
+他上周不来上课 | 他上周没来上课 | casual | 我喜欢看电影 | different
+我很累了昨天 | 我昨天很累了 | casual | 你吃饭了吗 | different
+
+# Can't be understood
+我很累了昨天 | 我昨天很累了 | casual | 累昨了我天很啊吗的 | unclear

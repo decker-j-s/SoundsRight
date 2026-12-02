@@ -180,6 +180,40 @@ enum ClaudeClient {
         return try JSONDecoder().decode(WordExplanation.self, from: json)
     }
 
+    // MARK: - Practice › Redo grader
+
+    // Grades a redo answer against the ORIGINAL mistake: same message?
+    // mistake fixed? natural? right tone? Sonnet, because in testing it got
+    // 108/108 on grade-tests.txt (3 runs) where Haiku missed 1-3 per run,
+    // at the same speed (~2 s). See Keyboard/grade-prompt.md.
+    static let gradeModel = "claude-sonnet-5-5"
+
+    static let gradePrompt: String = {
+        guard let url = Bundle.main.url(forResource: "grade-prompt", withExtension: "md"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else {
+            fatalError("grade-prompt.md is missing from the app bundle.")
+        }
+        return text
+    }()
+
+    static let gradeSchema: [String: Any] = [
+        "type": "object",
+        "properties": [
+            "verdict": ["type": "string", "enum": ["correct", "not_natural", "error", "different", "unclear"]],
+            "reason": ["type": "string"],
+            "corrected": ["type": "string"],
+        ],
+        "required": ["verdict", "reason", "corrected"],
+        "additionalProperties": false,
+    ]
+
+    static func grade(original: String, savedFix: String, tone: Tone, answer: String) async throws -> GradeResult {
+        let user = "ORIGINAL: \(original)\nSAVED FIX: \(savedFix)\nTONE: \(tone.rawValue)\nANSWER: \(answer)"
+        let json = try await send(system: gradePrompt, user: user, schema: gradeSchema,
+                                  effort: "medium", maxTokens: 2000, model: gradeModel)
+        return try JSONDecoder().decode(GradeResult.self, from: json)
+    }
+
     // MARK: - The actual API call (shared by check and tag)
 
     /// Sends one request and returns the JSON text of the answer.
