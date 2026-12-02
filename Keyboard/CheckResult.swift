@@ -71,3 +71,18 @@ struct CheckResult: Codable, Equatable {
             }
     }
 }
+
+// The fixed tag lists for the mistake journal. Shared by the iPhone and Mac,
+// and sent to the model as the allowed values (see ClaudeClient.schema).
+// check.py has the same lists; keep them in sync.
+enum Tags {
+    static let topics = [
+        "making plans", "food & restaurants", "booking & reservations", "school & classes",
+        "work", "shopping", "travel & directions", "feelings & relationships", "health",
+        "small talk", "other",
+    ]
+    static let mistakeTypes = [
+        "grammar", "word choice", "word order", "measure word", "particle",
+        "missing word", "tone", "english gap", "other",
+    ]
+}

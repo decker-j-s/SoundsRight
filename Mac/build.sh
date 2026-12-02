@@ -15,6 +15,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/CheckChinese "$APP/Contents/MacOS/"
 cp Info.plist "$APP/Contents/"
 cp ../Keyboard/prompt.md "$APP/Contents/Resources/"   # the same prompt the phone uses
+cp ../Keyboard/tag-prompt.md "$APP/Contents/Resources/"   # labels corrections for the journal
 
 # Sign it. Prefer the Apple Development certificate Xcode created for the
 # phone: then macOS remembers the Accessibility permission across rebuilds.

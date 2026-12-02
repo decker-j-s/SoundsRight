@@ -126,6 +126,10 @@ class KeyboardViewController: UIInputViewController {
                     model.state = .natural
                 } else {
                     model.state = .suggestion(result)
+                    // Save it to the mistake journal (tagged in the background;
+                    // the result is already on screen, so there's no waiting).
+                    let tone = model.tone
+                    Task { await Journal.record(original: text, result: result, tone: tone) }
                 }
             } catch {
                 model.state = .failed(error.localizedDescription)

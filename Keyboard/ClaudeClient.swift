@@ -65,7 +65,126 @@ enum ClaudeClient {
         // Polite/Formal put a tone line first; prompt.md says it's not part
         // of the message.
         let content = tone == .casual ? message : "[tone: \(tone.rawValue)]\n" + message
+        // "medium": thinks longer only when something needs fixing.
+        // Natural messages stay ~2s; fixes take ~2–5s. Tested: catches
+        // more real mistakes than "low" (e.g. 谢谢你很多).
+        let json = try await send(system: systemPrompt, user: content, schema: schema,
+                                  effort: "medium", maxTokens: 4000)
+        return try JSONDecoder().decode(CheckResult.self, from: json)
+    }
 
+    // MARK: - Tagging for the mistake journal
+
+    // A separate, second request (tag-prompt.md) that labels a correction
+    // after it's already on screen. Kept apart from the check so labeling
+    // can't nudge the check into "fixing" things that were fine.
+    static let tagPrompt: String = {
+        guard let url = Bundle.main.url(forResource: "tag-prompt", withExtension: "md"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else {
+            fatalError("tag-prompt.md is missing from the app bundle.")
+        }
+        return text
+    }()
+
+    static let tagSchema: [String: Any] = [
+        "type": "object",
+        "properties": [
+            "topic": ["type": "string", "enum": Tags.topics],
+            "labels": [
+                "type": "array",
+                "items": [
+                    "type": "object",
+                    "properties": [
+                        "type": ["type": "string", "enum": Tags.mistakeTypes],
+                        "point": ["type": "string"],
+                    ],
+                    "required": ["type", "point"],
+                    "additionalProperties": false,
+                ],
+            ],
+        ],
+        "required": ["topic", "labels"],
+        "additionalProperties": false,
+    ]
+
+    /// Labels a correction: topic + one (type, point) per change.
+    /// `existingPoints` are labels already in the journal, so the same
+    /// mistake keeps the same name.
+    static func tag(original: String, result: CheckResult, tone: Tone,
+                    existingPoints: [String]) async throws -> TagResult {
+        let changes = result.displayChanges.enumerated().map { i, c in
+            "\(i + 1). \(c.from.isEmpty ? "—" : c.from) → \(c.to.isEmpty ? "—" : c.to) (\(c.reason))"
+        }.joined(separator: "\n")
+        var user = ""
+        if !existingPoints.isEmpty {
+            user += "Existing point names:\n" + existingPoints.map { "- \($0)" }.joined(separator: "\n") + "\n\n"
+        }
+        user += "Tone: \(tone.rawValue)\nOriginal: \(original)\nCorrected: \(result.corrected)\nChanges:\n\(changes)"
+        let json = try await send(system: tagPrompt, user: user, schema: tagSchema,
+                                  effort: "low", maxTokens: 2000)
+        return try JSONDecoder().decode(TagResult.self, from: json)
+    }
+
+    // MARK: - Word explanations (the app's "Words you looked up" screen)
+
+    // Explaining a word is a little lesson the learner will memorize, so it
+    // uses the smarter model. Each word is explained once and then saved on
+    // the phone (WordNotes), so the higher price is paid only once per word.
+    static let wordModel = "claude-sonnet-5-5"
+
+    static let wordPrompt: String = {
+        guard let url = Bundle.main.url(forResource: "word-prompt", withExtension: "md"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else {
+            fatalError("word-prompt.md is missing from the app bundle.")
+        }
+        return text
+    }()
+
+    static let wordSchema: [String: Any] = [
+        "type": "object",
+        "properties": [
+            "meaning": ["type": "string"],
+            "how_to_use": ["type": "string"],
+            "pairings": ["type": "array", "items": ["type": "string"]],
+            "examples": [
+                "type": "array",
+                "items": [
+                    "type": "object",
+                    "properties": ["chinese": ["type": "string"], "english": ["type": "string"]],
+                    "required": ["chinese", "english"],
+                    "additionalProperties": false,
+                ],
+            ],
+            "watch_out": [
+                "type": "array",
+                "items": [
+                    "type": "object",
+                    "properties": [
+                        "word": ["type": "string"],
+                        "meaning": ["type": "string"],
+                        "note": ["type": "string"],
+                    ],
+                    "required": ["word", "meaning", "note"],
+                    "additionalProperties": false,
+                ],
+            ],
+        ],
+        "required": ["meaning", "how_to_use", "pairings", "examples", "watch_out"],
+        "additionalProperties": false,
+    ]
+
+    /// `point` is the journal label, e.g. "订 = book / reserve".
+    static func explainWord(_ point: String) async throws -> WordExplanation {
+        let json = try await send(system: wordPrompt, user: "Word: \(point)", schema: wordSchema,
+                                  effort: "medium", maxTokens: 4000, model: wordModel)
+        return try JSONDecoder().decode(WordExplanation.self, from: json)
+    }
+
+    // MARK: - The actual API call (shared by check and tag)
+
+    /// Sends one request and returns the JSON text of the answer.
+    private static func send(system: String, user: String, schema: [String: Any],
+                             effort: String, maxTokens: Int, model chosenModel: String? = nil) async throws -> Data {
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
         request.httpMethod = "POST"
         request.timeoutInterval = 30
@@ -74,15 +193,12 @@ enum ClaudeClient {
         request.setValue("application/json", forHTTPHeaderField: "content-type")
 
         let body: [String: Any] = [
-            "model": model,
-            "max_tokens": 4000,
-            "system": systemPrompt,
-            "messages": [["role": "user", "content": content]],
+            "model": chosenModel ?? model,   // the fast model unless a request picks another
+            "max_tokens": maxTokens,
+            "system": system,
+            "messages": [["role": "user", "content": user]],
             "output_config": [
-                // "medium": thinks longer only when something needs fixing.
-                // Natural messages stay ~2s; fixes take ~2–5s. Tested: catches
-                // more real mistakes than "low" (e.g. 谢谢你很多).
-                "effort": "medium",
+                "effort": effort,
                 "format": ["type": "json_schema", "schema": schema],
             ],
         ]
@@ -111,6 +227,6 @@ enum ClaudeClient {
         guard let json = api.content.first(where: { $0.type == "text" })?.text else {
             throw CheckError.unexpected("No answer in the reply.")
         }
-        return try JSONDecoder().decode(CheckResult.self, from: Data(json.utf8))
+        return Data(json.utf8)
     }
 }

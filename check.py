@@ -27,6 +27,26 @@ SECRETS_FILE = HERE / "Keyboard" / "Secrets.swift"
 
 # Same schema as ClaudeClient.swift. Structured outputs make the API
 # guarantee the reply is JSON in exactly this shape.
+# Tagging for the mistake journal (same as ClaudeClient.tag in the app).
+# Tag lists match Tags in Keyboard/CheckResult.swift; keep them in sync.
+TAG_PROMPT_FILE = HERE / "Keyboard" / "tag-prompt.md"
+TOPICS = ["making plans", "food & restaurants", "booking & reservations", "school & classes",
+          "work", "shopping", "travel & directions", "feelings & relationships", "health",
+          "small talk", "other"]
+MISTAKE_TYPES = ["grammar", "word choice", "word order", "measure word", "particle",
+                 "missing word", "tone", "english gap", "other"]
+TAG_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "topic": {"type": "string", "enum": TOPICS},
+        "labels": {"type": "array", "items": {
+            "type": "object",
+            "properties": {"type": {"type": "string", "enum": MISTAKE_TYPES}, "point": {"type": "string"}},
+            "required": ["type", "point"], "additionalProperties": False}},
+    },
+    "required": ["topic", "labels"], "additionalProperties": False,
+}
+
 SCHEMA = {
     "type": "object",
     "properties": {
@@ -89,6 +109,22 @@ def check(client, model, effort, message, tone="casual"):
     elif result["verdict"] == "natural" or result["corrected"] == message:
         result.update(verdict="natural", corrected=message, changes=[])
     return result
+
+
+def tag(client, model, message, result, tone="casual", existing_points=()):
+    """Label a correction (topic + one type/point per change), like the app's journal does."""
+    changes = "\n".join(f"{i + 1}. {c['from'] or '—'} → {c['to'] or '—'} ({c['reason']})"
+                        for i, c in enumerate(result["changes"]))
+    user = ""
+    if existing_points:
+        user += "Existing point names:\n" + "\n".join(f"- {p}" for p in existing_points) + "\n\n"
+    user += f"Tone: {tone}\nOriginal: {message}\nCorrected: {result['corrected']}\nChanges:\n{changes}"
+    response = client.messages.create(
+        model=model, max_tokens=2000, system=TAG_PROMPT_FILE.read_text(encoding="utf-8"),
+        messages=[{"role": "user", "content": user}],
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": TAG_SCHEMA}},
+    )
+    return json.loads(next(block.text for block in response.content if block.type == "text"))
 
 
 def diff(original, corrected):
@@ -212,6 +248,7 @@ def main():
     parser.add_argument("--file", help="test file: one `message | natural|fix|unclear` per line")
     parser.add_argument("--model", default="claude-haiku-5-5")
     parser.add_argument("--effort", default="medium", choices=["low", "medium", "high"])  # same as the keyboard
+    parser.add_argument("--tags", action="store_true", help="also label corrections like the mistake journal does")
     parser.add_argument("--tone", default="casual", choices=["casual", "polite", "formal"], help="tone for messages given on the command line")
     parser.add_argument("--out", default="results.html")
     args = parser.parse_args()
@@ -248,6 +285,11 @@ def main():
             print(f"    {c['from'] or '—'} → {c['to'] or '—'}: {c['reason']}")
         if result["native_version"] and result["native_version"] != result["corrected"]:
             print(f"    native: {result['native_version']}")
+        if args.tags and result["changes"]:
+            t = tag(client, args.model, message, result, tone)
+            print(f"    topic: {t['topic']}")
+            for label in t["labels"]:
+                print(f"    [{label['type']}] {label['point']}")
         print()
 
     if args.file:
