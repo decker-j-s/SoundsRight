@@ -68,3 +68,16 @@ ksjdhf 的 sdkfj 了吗 | unclear
 我明天下午三点到 | natural | formal
 # Polite: can't come / late → short apology
 我明天不能来了 | fix | polite
+
+# Follow-up texts: the object/subject comes from the chat, which the checker can't see → leave alone
+我这个周末会买 | natural
+明天给你 | natural
+我已经看了 | natural
+我还没做 | natural
+你买了吗 | natural
+# Missing grammar words are still mistakes (context can't supply these) → must still be caught
+我买了三书 | fix
+我有两哥哥 | fix
+这是我妈妈做饭 | fix
+他跑很快 | fix
+我明天超市 | fix
