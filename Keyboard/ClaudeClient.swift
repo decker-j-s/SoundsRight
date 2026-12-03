@@ -68,9 +68,25 @@ enum ClaudeClient {
         // "medium": thinks longer only when something needs fixing.
         // Natural messages stay ~2s; fixes take ~2–5s. Tested: catches
         // more real mistakes than "low" (e.g. 谢谢你很多).
-        let json = try await send(system: systemPrompt, user: content, schema: schema,
-                                  effort: "medium", maxTokens: 4000)
-        return try JSONDecoder().decode(CheckResult.self, from: json)
+        // Very rarely the model sends back a broken answer: "not natural" but
+        // with an empty fix or no changes listed (the screen then showed the
+        // whole message crossed out). If that happens, ask again once,
+        // the same way tapping Check a second time fixed it.
+        for _ in 1...2 {
+            let json = try await send(system: systemPrompt, user: content, schema: schema,
+                                      effort: "medium", maxTokens: 4000)
+            let result = try JSONDecoder().decode(CheckResult.self, from: json)
+            if !isBroken(result, original: message) { return result }
+        }
+        throw CheckError.unexpected("Couldn't get a clear answer. Tap Check to try again.")
+    }
+
+    /// A "fix" that has nothing in it: an empty corrected message, or a
+    /// not-natural verdict that lists no changes. (A "fix" that equals the
+    /// original is fine: the screen already shows that as ✓ natural.)
+    static func isBroken(_ r: CheckResult, original: String) -> Bool {
+        guard r.verdict == "not_natural" || r.verdict == "error", r.corrected != original else { return false }
+        return r.corrected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || r.changes.isEmpty
     }
 
     // MARK: - Tagging for the mistake journal

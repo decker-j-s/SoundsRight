@@ -140,23 +140,39 @@ def load_api_key():
     sys.exit("No API key. Paste it into Keyboard/Secrets.swift (or set ANTHROPIC_API_KEY).")
 
 
+def is_broken(result, message):
+    """Same as ClaudeClient.isBroken: a "fix" with nothing in it."""
+    if result["verdict"] not in ("not_natural", "error") or result["corrected"] == message:
+        return False
+    return not result["corrected"].strip() or not result["changes"]
+
+
 def check(client, model, effort, message, tone="casual"):
     """Ask Claude about one message. Returns the parsed JSON dict.
     Same as the app: casual sends just the message; polite/formal add a tone line."""
     content = message if tone == "casual" else f"[tone: {tone}]\n{message}"
-    response = client.messages.create(
-        model=model,
-        max_tokens=4000,
-        system=PROMPT_FILE.read_text(encoding="utf-8"),
-        messages=[{"role": "user", "content": content}],
-        output_config={"effort": effort, "format": {"type": "json_schema", "schema": SCHEMA}},
-    )
-    if response.stop_reason == "refusal":
-        raise RuntimeError("model declined to check this message")
-    if response.stop_reason == "max_tokens":
-        raise RuntimeError("reply was cut off")
-    text = next(block.text for block in response.content if block.type == "text")
-    result = json.loads(text)
+    # Same as the app: a broken fix (not natural, but empty or with no changes
+    # listed) gets one automatic retry.
+    for attempt in (1, 2):
+        response = client.messages.create(
+            model=model,
+            max_tokens=4000,
+            system=PROMPT_FILE.read_text(encoding="utf-8"),
+            messages=[{"role": "user", "content": content}],
+            output_config={"effort": effort, "format": {"type": "json_schema", "schema": SCHEMA}},
+        )
+        if response.stop_reason == "refusal":
+            raise RuntimeError("model declined to check this message")
+        if response.stop_reason == "max_tokens":
+            raise RuntimeError("reply was cut off")
+        text = next(block.text for block in response.content if block.type == "text")
+        result = json.loads(text)
+        if not is_broken(result, message):
+            break
+        print(f"  (broken answer on try {attempt}: {result['verdict']}, corrected={result['corrected']!r}, "
+              f"{len(result['changes'])} changes)", file=sys.stderr)
+    else:
+        raise RuntimeError("no clear answer after 2 tries")
 
     # The guardrail (same as the keyboard): natural verdict or no actual
     # change means ✓ with no changes, whatever else the model said.
