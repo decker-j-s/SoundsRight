@@ -332,6 +332,8 @@ struct RedoSessionView: View {
 /// Shown while the answer is being graded: three dots that pulse one after another.
 /// It sits where the result card will appear, so the result just replaces it.
 struct CheckingCard: View {
+    var text = "Checking your answer"
+
     var body: some View {
         HStack(spacing: 10) {
             // TimelineView redraws every frame; each dot's brightness follows a wave,
@@ -349,7 +351,7 @@ struct CheckingCard: View {
                     }
                 }
             }
-            Text("Checking your answer")
+            Text(text)
                 .font(.subheadline)
                 .foregroundStyle(.blue)
             Spacer(minLength: 0)

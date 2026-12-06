@@ -1,0 +1,39 @@
+# Practice › Say it naturally grader tests:  situation | point | example | answer | expected
+# expected: correct, error (错: grammar, wrong word, changed fact), fix (not_natural or error), different (unrelated), unclear
+# Run: python3 check.py --drill-grade drill-grade-tests.txt
+
+# 不 vs 没: other natural answers, the point wrong, facts changed
+Text your friend that you didn't go to class yesterday because you were sick. | 不 vs 没 for past actions | 我昨天生病了，没去上课 | 我昨天没去上课，生病了 | correct
+Text your friend that you didn't go to class yesterday because you were sick. | 不 vs 没 for past actions | 我昨天生病了，没去上课 | 我昨天生病了，所以没去上课 | correct
+Text your friend that you didn't go to class yesterday because you were sick. | 不 vs 没 for past actions | 我昨天生病了，没去上课 | 昨天没去上课，有点不舒服 | correct
+Text your friend that you didn't go to class yesterday because you were sick. | 不 vs 没 for past actions | 我昨天生病了，没去上课 | 我昨天不去上课，因为我生病了 | error
+Text your friend that you didn't go to class yesterday because you were sick. | 不 vs 没 for past actions | 我昨天生病了，没去上课 | 我昨天去上课了 | error
+Text your friend that you didn't go to class yesterday because you were sick. | 不 vs 没 for past actions | 我昨天生病了，没去上课 | 我明天不去上课，我生病了 | error
+Text your friend that you didn't go to class yesterday because you were sick. | 不 vs 没 for past actions | 我昨天生病了，没去上课 | 我昨天没有去上课因为我是生病 | error
+Text your friend that you didn't go to class yesterday because you were sick. | 不 vs 没 for past actions | 我昨天生病了，没去上课 | 我喜欢吃火锅 | different
+Text your friend that you didn't go to class yesterday because you were sick. | 不 vs 没 for past actions | 我昨天生病了，没去上课 | sdfkj 了吗 | unclear
+
+# Time word placement
+Text your friend that you'll meet them at the library at 3 tomorrow. | time words go before the verb | 明天三点在图书馆见 | 明天三点图书馆见 | correct
+Text your friend that you'll meet them at the library at 3 tomorrow. | time words go before the verb | 明天三点在图书馆见 | 我们明天三点在图书馆见吧 | correct
+Text your friend that you'll meet them at the library at 3 tomorrow. | time words go before the verb | 明天三点在图书馆见 | 我们见面明天三点在图书馆 | error
+Text your friend that you'll meet them at the library at 3 tomorrow. | time words go before the verb | 明天三点在图书馆见 | 明天四点在图书馆见 | error
+Text your friend that you'll meet them at the library at 3 tomorrow. | time words go before the verb | 明天三点在图书馆见 | 明天三点在图书馆见面我们 | error
+
+# Word choice: 订 = book
+Text your friend that you booked a table for two at the hotpot place tonight. | 订 = book / reserve | 我订了今晚火锅店两个人的位子 | 我订了今晚两个人的位子，去吃火锅 | correct
+Text your friend that you booked a table for two at the hotpot place tonight. | 订 = book / reserve | 我订了今晚火锅店两个人的位子 | 今晚火锅我订好位子了，两个人 | correct
+Text your friend that you booked a table for two at the hotpot place tonight. | 订 = book / reserve | 我订了今晚火锅店两个人的位子 | 我买了今晚火锅店的两个位子 | error
+Text your friend that you booked a table for two at the hotpot place tonight. | 订 = book / reserve | 我订了今晚火锅店两个人的位子 | 我 book 了今晚火锅的桌子 | fix
+Text your friend that you booked a table for two at the hotpot place tonight. | 订 = book / reserve | 我订了今晚火锅店两个人的位子 | 我订了今晚三个人的位子 | error
+
+# 是 before adjectives, and tone
+Text your friend that you're really tired today and going to bed early. | no 是 before adjectives | 我今天好累，早点睡了 | 我今天很累，要早点睡了 | correct
+Text your friend that you're really tired today and going to bed early. | no 是 before adjectives | 我今天好累，早点睡了 | 我今天是很累，早点睡 | error
+Text your friend that you're really tired today and going to bed early. | no 是 before adjectives | 我今天好累，早点睡了 | 本人今日甚感疲惫，故将早睡 | fix
+
+# 比 sentences
+Text your friend that your brother is taller than you. | no 很 in 比 sentences | 我哥哥比我高 | 我哥比我高 | correct
+Text your friend that your brother is taller than you. | no 很 in 比 sentences | 我哥哥比我高 | 我哥哥比我高多了 | correct
+Text your friend that your brother is taller than you. | no 很 in 比 sentences | 我哥哥比我高 | 我哥哥比我很高 | error
+Text your friend that your brother is taller than you. | no 很 in 比 sentences | 我哥哥比我高 | 我比我哥哥高 | error

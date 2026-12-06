@@ -93,3 +93,17 @@ struct GradeResult: Codable, Equatable {
     let reason: String       // about what the learner typed, in English
     let corrected: String    // their answer with the fewest edits to make it right
 }
+
+// MARK: - Practice › Say it naturally
+
+/// One drill: an English situation to text in Chinese, the weak point it
+/// practices, and one natural answer (shown as "Another way to say it").
+struct Drill: Codable, Equatable {
+    let point: String
+    let situation: String
+    let example: String
+}
+
+struct DrillSet: Codable {
+    let drills: [Drill]
+}

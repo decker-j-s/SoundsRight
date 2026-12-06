@@ -230,6 +230,67 @@ enum ClaudeClient {
         return try JSONDecoder().decode(GradeResult.self, from: json)
     }
 
+    // MARK: - Practice › Say it naturally
+
+    // Writing the drills and grading them both use Sonnet, like the Redo
+    // grader: a wrong grade teaches the wrong thing.
+    static let drillPrompt: String = {
+        guard let url = Bundle.main.url(forResource: "drill-prompt", withExtension: "md"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else {
+            fatalError("drill-prompt.md is missing from the app bundle.")
+        }
+        return text
+    }()
+
+    static let drillGradePrompt: String = {
+        guard let url = Bundle.main.url(forResource: "drill-grade-prompt", withExtension: "md"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else {
+            fatalError("drill-grade-prompt.md is missing from the app bundle.")
+        }
+        return text
+    }()
+
+    static let drillSchema: [String: Any] = [
+        "type": "object",
+        "properties": [
+            "drills": [
+                "type": "array",
+                "items": [
+                    "type": "object",
+                    "properties": [
+                        "point": ["type": "string"],
+                        "situation": ["type": "string"],
+                        "example": ["type": "string"],
+                    ],
+                    "required": ["point", "situation", "example"],
+                    "additionalProperties": false,
+                ],
+            ],
+        ],
+        "required": ["drills"],
+        "additionalProperties": false,
+    ]
+
+    /// Writes one drill per weak point. Each point comes with one real
+    /// mistake from the journal, so the drill targets exactly that.
+    /// (Plain strings, not JournalEntry: the Mac app shares this file but not Journal.swift.)
+    static func makeDrills(for points: [(point: String, original: String, corrected: String)]) async throws -> [Drill] {
+        let list = points.enumerated().map { i, p in
+            "\(i + 1). \(p.point)\n   Their mistake: \(p.original) → fixed: \(p.corrected)"
+        }.joined(separator: "\n")
+        let json = try await send(system: drillPrompt, user: "Weak points:\n\(list)", schema: drillSchema,
+                                  effort: "low", maxTokens: 3000, model: gradeModel)
+        return try JSONDecoder().decode(DrillSet.self, from: json).drills
+    }
+
+    /// Grades an answer to a drill. Same verdicts (and GradeResult) as Redo.
+    static func gradeDrill(_ drill: Drill, answer: String) async throws -> GradeResult {
+        let user = "SITUATION: \(drill.situation)\nPOINT: \(drill.point)\nEXAMPLE: \(drill.example)\nANSWER: \(answer)"
+        let json = try await send(system: drillGradePrompt, user: user, schema: gradeSchema,
+                                  effort: "medium", maxTokens: 2000, model: gradeModel)
+        return try JSONDecoder().decode(GradeResult.self, from: json)
+    }
+
     // MARK: - The actual API call (shared by check and tag)
 
     /// Sends one request and returns the JSON text of the answer.

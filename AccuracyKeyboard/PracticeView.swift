@@ -1,12 +1,13 @@
 import SwiftUI
 
 // The Practice tab: exercises picked from your journal.
-// Live now: "Redo your mistakes". Role-play and "Say it naturally" come next.
+// Live now: "Redo your mistakes" and "Say it naturally". Role-play comes later.
 struct PracticeView: View {
     @ObservedObject var store: JournalStore
     // The mistakes for the session that's open (nil = closed). Passing the list
     // itself into the cover means it can't open before the list is ready.
     @State private var redo: RedoSession?
+    @State private var drill: DrillSession?
 
     var body: some View {
         NavigationStack {
@@ -17,10 +18,9 @@ struct PracticeView: View {
                         .foregroundStyle(.secondary)
 
                     redoCard
+                    drillCard
                     comingSoonCard(icon: "message", title: "Text someone in Chinese",
                                    detail: "Role-play texting about the topics you find hardest")
-                    comingSoonCard(icon: "bolt", title: "Say it naturally",
-                                   detail: "Quick reply drills built from your patterns")
                 }
                 .padding(16)
             }
@@ -28,6 +28,9 @@ struct PracticeView: View {
             .navigationTitle("Practice")
             .fullScreenCover(item: $redo) { session in
                 RedoSessionView(items: session.items)
+            }
+            .fullScreenCover(item: $drill) { session in
+                DrillSessionView(points: session.points)
             }
         }
     }
@@ -52,6 +55,25 @@ struct PracticeView: View {
         }
         .buttonStyle(.plain)
         .disabled(candidates.isEmpty)
+    }
+
+    // "Say it naturally": new English situations built on your weak points.
+    @ViewBuilder
+    private var drillCard: some View {
+        let points = store.drillPoints()
+        Button {
+            drill = DrillSession(points: points)
+        } label: {
+            PracticeCard(icon: "bolt",
+                         title: "Say it naturally",
+                         detail: points.isEmpty
+                            ? "Use the keyboard while you text. Drills get built from your mistakes."
+                            : "Text \(points.count) new situations in Chinese · about 3 min",
+                         tags: points.prefix(2).map { $0.point.capitalizedFirst },
+                         enabled: !points.isEmpty)
+        }
+        .buttonStyle(.plain)
+        .disabled(points.isEmpty)
     }
 
     private func comingSoonCard(icon: String, title: String, detail: String) -> some View {

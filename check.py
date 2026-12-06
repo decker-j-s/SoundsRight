@@ -4,6 +4,8 @@
   python3 check.py --file tests.txt            check a test file, write results.html
   python3 check.py --model claude-sonnet-5-5 --file tests.txt   compare models
   python3 check.py --grade grade-tests.txt     test the Practice "redo" grader
+  python3 check.py --drill-grade drill-grade-tests.txt   test the "say it naturally" grader
+  python3 check.py --drills "point|mistake|fix" ...      see the drills written for some weak points
 
 Uses the same prompt (Keyboard/prompt.md), JSON shape and guardrail as the
 iPhone keyboard. The API key comes from ANTHROPIC_API_KEY, or else from
@@ -98,6 +100,74 @@ def grade(client, model, effort, original, saved_fix, tone, answer):
     if response.stop_reason in ("refusal", "max_tokens"):
         raise RuntimeError(f"stopped: {response.stop_reason}")
     return json.loads(next(block.text for block in response.content if block.type == "text"))
+
+
+DRILL_PROMPT_FILE = HERE / "Keyboard" / "drill-prompt.md"
+DRILL_GRADE_PROMPT_FILE = HERE / "Keyboard" / "drill-grade-prompt.md"
+DRILL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "drills": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"point": {"type": "string"}, "situation": {"type": "string"}, "example": {"type": "string"}},
+                "required": ["point", "situation", "example"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["drills"],
+    "additionalProperties": False,
+}
+
+
+def ask_json(client, model, effort, system_file, user, schema, max_tokens=2000):
+    """One structured-output request; returns the parsed JSON."""
+    response = client.messages.create(
+        model=model, max_tokens=max_tokens, system=system_file.read_text(encoding="utf-8"),
+        messages=[{"role": "user", "content": user}],
+        output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
+    )
+    if response.stop_reason in ("refusal", "max_tokens"):
+        raise RuntimeError(f"stopped: {response.stop_reason}")
+    return json.loads(next(block.text for block in response.content if block.type == "text"))
+
+
+def make_drills(client, points):
+    """Same as ClaudeClient.makeDrills. points = [(point, original, corrected)]."""
+    lines = "\n".join(f"{i}. {p}\n   Their mistake: {o} → fixed: {c}" for i, (p, o, c) in enumerate(points, 1))
+    return ask_json(client, "claude-sonnet-5-5", "low", DRILL_PROMPT_FILE, f"Weak points:\n{lines}",
+                    DRILL_SCHEMA, max_tokens=3000)["drills"]
+
+
+def run_drill_grade_tests(client, model, effort, path):
+    """Test file lines: situation | point | example | answer | expected
+    expected = correct, error, fix (not_natural or error), different or unclear."""
+    cases = []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            cases.append([part.strip() for part in line.split("|")])
+    passed, times = 0, []
+    for situation, point, example, answer, expected in cases:
+        user = f"SITUATION: {situation}\nPOINT: {point}\nEXAMPLE: {example}\nANSWER: {answer}"
+        start = time.time()
+        try:
+            r = ask_json(client, model, effort, DRILL_GRADE_PROMPT_FILE, user, GRADE_SCHEMA)
+        except (anthropic.APIError, RuntimeError) as e:
+            print(f"✗ {answer}: {e}")
+            continue
+        times.append(time.time() - start)
+        got = r["verdict"]
+        ok = got == expected or (expected == "fix" and got in ("not_natural", "error"))
+        passed += ok
+        print(f"{'  ' if ok else '✗ '}{answer}  expected {expected}, got {got}  ({times[-1]:.1f}s)")
+        print(f"     {situation}  →  {r['reason']}")
+        if got in ("not_natural", "error") and r["corrected"] != answer:
+            print(f"     → {r['corrected']}")
+    avg = sum(times) / len(times) if times else 0
+    print(f"\n{passed}/{len(cases)} as expected   ({model}, effort {effort}, avg {avg:.1f}s)")
 
 
 def run_grade_tests(client, model, effort, path):
@@ -326,7 +396,20 @@ def main():
     parser.add_argument("--tone", default="casual", choices=["casual", "polite", "formal"], help="tone for messages given on the command line")
     parser.add_argument("--out", default="results.html")
     parser.add_argument("--grade", help="grader test file: `original | saved fix | tone | answer | expected` per line")
+    parser.add_argument("--drill-grade", help="drill grader test file: `situation | point | example | answer | expected` per line")
+    parser.add_argument("--drills", nargs="+", metavar="POINT|ORIGINAL|FIXED",
+                        help="write drills for these weak points, e.g. \"不 vs 没 for past actions|我昨天不去|我昨天没去\"")
     args = parser.parse_args()
+
+    if args.drills:
+        points = [tuple(part.strip() for part in d.split("|")) for d in args.drills]
+        for d in make_drills(anthropic.Anthropic(api_key=load_api_key()), points):
+            print(f"[{d['point']}]\n  {d['situation']}\n  e.g. {d['example']}\n")
+        return
+    if args.drill_grade:
+        model = args.model if args.model != "claude-haiku-5-5" else "claude-sonnet-5-5"   # the app grades drills on Sonnet
+        run_drill_grade_tests(anthropic.Anthropic(api_key=load_api_key()), model, args.effort, args.drill_grade)
+        return
 
     if args.grade:
         run_grade_tests(anthropic.Anthropic(api_key=load_api_key()), args.model, args.effort, args.grade)

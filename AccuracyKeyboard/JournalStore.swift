@@ -63,6 +63,17 @@ final class JournalStore: ObservableObject {
 
     // MARK: - Practice
 
+    /// Weak points for "Say it naturally": your most common grammar and word
+    /// points (all time), each with its newest real mistake for the drill writer.
+    func drillPoints(limit: Int = 5) -> [(point: String, original: String, corrected: String)] {
+        group(entries, where: { $0.point != nil })
+            .prefix(limit)
+            .compactMap { p in
+                guard let newest = p.examples.max(by: { $0.date < $1.date }) else { return nil }
+                return (p.point, newest.original, newest.corrected)
+            }
+    }
+
     /// Past mistakes to redo: the ones whose language points come up most
     /// often in your journal, then the most recent. One per message.
     func redoSet(limit: Int = 5) -> [JournalEntry] {
