@@ -4,7 +4,15 @@ import Foundation
 // Plain URLSession (Apple's built-in networking), no extra libraries,
 // which keeps the keyboard extension small.
 enum ClaudeClient {
-    static let model = "claude-haiku-5-5"   // try "claude-sonnet-5-5" to compare
+    // The default for small jobs (journal labels): fast and very cheap.
+    static let model = "claude-haiku-5-5"
+
+    // The check itself (keyboard + Mac). Sonnet at low effort, chosen
+    // 2026-12-06: on 70 real mistakes + 84 natural/test messages it caught
+    // every mistake and changed no correct message, at ~1.7 s, where Haiku
+    // (medium) missed 10 of 70 at ~2.1 s. Costs more per check, so the
+    // prompt is cached (see `send`).
+    static let checkModel = "claude-sonnet-5-5"
 
     enum CheckError: LocalizedError {
         case noFullAccess
@@ -65,16 +73,13 @@ enum ClaudeClient {
         // Polite/Formal put a tone line first; prompt.md says it's not part
         // of the message.
         let content = tone == .casual ? message : "[tone: \(tone.rawValue)]\n" + message
-        // "medium": thinks longer only when something needs fixing.
-        // Natural messages stay ~2s; fixes take ~2–5s. Tested: catches
-        // more real mistakes than "low" (e.g. 谢谢你很多).
         // Very rarely the model sends back a broken answer: "not natural" but
         // with an empty fix or no changes listed (the screen then showed the
         // whole message crossed out). If that happens, ask again once,
         // the same way tapping Check a second time fixed it.
         for _ in 1...2 {
             let json = try await send(system: systemPrompt, user: content, schema: schema,
-                                      effort: "medium", maxTokens: 4000)
+                                      effort: "low", maxTokens: 4000, model: checkModel)
             let result = try JSONDecoder().decode(CheckResult.self, from: json)
             if !isBroken(result, original: message) { return result }
         }
@@ -306,7 +311,11 @@ enum ClaudeClient {
         let body: [String: Any] = [
             "model": chosenModel ?? model,   // the fast model unless a request picks another
             "max_tokens": maxTokens,
-            "system": system,
+            // Prompt caching: the API keeps the instructions for 5 minutes, and
+            // re-sending them in that time costs 5% of the normal price (a check
+            // within 5 min of the last one: ~$0.001 instead of ~$0.007). Answers
+            // are identical. Prompts under ~512 tokens just don't get cached.
+            "system": [["type": "text", "text": system, "cache_control": ["type": "ephemeral"]]],
             "messages": [["role": "user", "content": user]],
             "output_config": [
                 "effort": effort,

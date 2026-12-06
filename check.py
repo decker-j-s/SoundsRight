@@ -93,7 +93,7 @@ def grade(client, model, effort, original, saved_fix, tone, answer):
     """Grade a redo answer. Same user message layout as the app."""
     user = f"ORIGINAL: {original}\nSAVED FIX: {saved_fix}\nTONE: {tone}\nANSWER: {answer}"
     response = client.messages.create(
-        model=model, max_tokens=2000, system=GRADE_PROMPT_FILE.read_text(encoding="utf-8"),
+        model=model, max_tokens=2000, system=cached(GRADE_PROMPT_FILE.read_text(encoding="utf-8")),
         messages=[{"role": "user", "content": user}],
         output_config={"effort": effort, "format": {"type": "json_schema", "schema": GRADE_SCHEMA}},
     )
@@ -125,7 +125,7 @@ DRILL_SCHEMA = {
 def ask_json(client, model, effort, system_file, user, schema, max_tokens=2000):
     """One structured-output request; returns the parsed JSON."""
     response = client.messages.create(
-        model=model, max_tokens=max_tokens, system=system_file.read_text(encoding="utf-8"),
+        model=model, max_tokens=max_tokens, system=cached(system_file.read_text(encoding="utf-8")),
         messages=[{"role": "user", "content": user}],
         output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
     )
@@ -200,6 +200,11 @@ def run_grade_tests(client, model, effort, path):
     print(f"\n{passed}/{len(cases)} as expected   ({model}, effort {effort}, avg {avg:.1f}s)")
 
 
+def cached(text):
+    """System prompt with prompt caching, same as the app (ClaudeClient.send)."""
+    return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
+
+
 def load_api_key():
     if os.environ.get("ANTHROPIC_API_KEY"):
         return os.environ["ANTHROPIC_API_KEY"]
@@ -227,7 +232,7 @@ def check(client, model, effort, message, tone="casual"):
         response = client.messages.create(
             model=model,
             max_tokens=4000,
-            system=PROMPT_FILE.read_text(encoding="utf-8"),
+            system=cached(PROMPT_FILE.read_text(encoding="utf-8")),
             messages=[{"role": "user", "content": content}],
             output_config={"effort": effort, "format": {"type": "json_schema", "schema": SCHEMA}},
         )
@@ -264,7 +269,7 @@ def tag(client, model, message, result, tone="casual", existing_points=()):
         user += "Existing point names:\n" + "\n".join(f"- {p}" for p in existing_points) + "\n\n"
     user += f"Tone: {tone}\nOriginal: {message}\nCorrected: {result['corrected']}\nChanges:\n{changes}"
     response = client.messages.create(
-        model=model, max_tokens=2000, system=TAG_PROMPT_FILE.read_text(encoding="utf-8"),
+        model=model, max_tokens=2000, system=cached(TAG_PROMPT_FILE.read_text(encoding="utf-8")),
         messages=[{"role": "user", "content": user}],
         output_config={"effort": "low", "format": {"type": "json_schema", "schema": TAG_SCHEMA}},
     )
@@ -390,8 +395,9 @@ def main():
     parser = argparse.ArgumentParser(description="Check Mandarin messages with the AccuracyKeyboard prompt.")
     parser.add_argument("messages", nargs="*", help="message(s) to check")
     parser.add_argument("--file", help="test file: one `message | natural|fix|unclear` per line")
-    parser.add_argument("--model", default="claude-haiku-5-5")
-    parser.add_argument("--effort", default="medium", choices=["low", "medium", "high"])  # same as the keyboard
+    parser.add_argument("--model", default="claude-sonnet-5-5")  # same as the keyboard check
+    parser.add_argument("--effort", choices=["low", "medium", "high"],
+                        help="default: low for checks, medium for the Practice graders (same as the app)")
     parser.add_argument("--tags", action="store_true", help="also label corrections like the mistake journal does")
     parser.add_argument("--tone", default="casual", choices=["casual", "polite", "formal"], help="tone for messages given on the command line")
     parser.add_argument("--out", default="results.html")
@@ -407,12 +413,12 @@ def main():
             print(f"[{d['point']}]\n  {d['situation']}\n  e.g. {d['example']}\n")
         return
     if args.drill_grade:
-        model = args.model if args.model != "claude-haiku-5-5" else "claude-sonnet-5-5"   # the app grades drills on Sonnet
-        run_drill_grade_tests(anthropic.Anthropic(api_key=load_api_key()), model, args.effort, args.drill_grade)
+        model = args.model   # the app grades drills on Sonnet (the default)
+        run_drill_grade_tests(anthropic.Anthropic(api_key=load_api_key()), model, args.effort or "medium", args.drill_grade)
         return
 
     if args.grade:
-        run_grade_tests(anthropic.Anthropic(api_key=load_api_key()), args.model, args.effort, args.grade)
+        run_grade_tests(anthropic.Anthropic(api_key=load_api_key()), args.model, args.effort or "medium", args.grade)
         return
 
     tests = [(m, "", args.tone) for m in args.messages]
@@ -426,7 +432,7 @@ def main():
     for message, label, tone in tests:
         start = time.time()
         try:
-            result = check(client, args.model, args.effort, message, tone)
+            result = check(client, args.model, args.effort or "low", message, tone)
         except (anthropic.APIError, RuntimeError) as e:
             print(f"✗ {message}\n    {e}\n")
             rows.append({"message": message, "label": label, "verdict": "failed",
@@ -448,7 +454,7 @@ def main():
         if result["native_version"] and result["native_version"] != result["corrected"]:
             print(f"    native: {result['native_version']}")
         if args.tags and result["changes"]:
-            t = tag(client, args.model, message, result, tone)
+            t = tag(client, "claude-haiku-5-5", message, result, tone)   # the app labels on Haiku
             print(f"    topic: {t['topic']}")
             for label in t["labels"]:
                 print(f"    [{label['type']}] {label['point']}")
