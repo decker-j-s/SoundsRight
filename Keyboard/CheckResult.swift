@@ -92,6 +92,10 @@ struct GradeResult: Codable, Equatable {
     let verdict: String      // "correct" | "not_natural" | "error" | "different" | "unclear"
     let reason: String       // about what the learner typed, in English
     let corrected: String    // their answer with the fewest edits to make it right
+    // Drills only (Redo leaves these out): on a correct answer, how a native
+    // would usually text it, plus why. Empty when the answer already sounds native.
+    var native: String? = nil
+    var tip: String? = nil
 }
 
 // MARK: - Practice › Say it naturally

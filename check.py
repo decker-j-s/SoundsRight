@@ -122,6 +122,21 @@ DRILL_SCHEMA = {
 }
 
 
+# Same as GRADE_SCHEMA plus `native` and `tip` (ClaudeClient.drillGradeSchema).
+DRILL_GRADE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "verdict": {"type": "string", "enum": ["correct", "not_natural", "error", "different", "unclear"]},
+        "reason": {"type": "string"},
+        "corrected": {"type": "string"},
+        "native": {"type": "string"},
+        "tip": {"type": "string"},
+    },
+    "required": ["verdict", "reason", "corrected", "native", "tip"],
+    "additionalProperties": False,
+}
+
+
 def ask_json(client, model, effort, system_file, user, schema, max_tokens=2000):
     """One structured-output request; returns the parsed JSON."""
     response = client.messages.create(
@@ -142,28 +157,38 @@ def make_drills(client, points):
 
 
 def run_drill_grade_tests(client, model, effort, path):
-    """Test file lines: situation | point | example | answer | expected
-    expected = correct, error, fix (not_natural or error), different or unclear."""
+    """Test file lines: situation | point | example | answer | expected [| native|none]
+    expected = correct, error, fix (not_natural or error), different or unclear.
+    Optional last column (correct answers only): native = must suggest a more
+    native version, none = must leave `native` empty (already sounds native)."""
     cases = []
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line and not line.startswith("#"):
             cases.append([part.strip() for part in line.split("|")])
     passed, times = 0, []
-    for situation, point, example, answer, expected in cases:
+    for situation, point, example, answer, expected, *native_expected in cases:
         user = f"SITUATION: {situation}\nPOINT: {point}\nEXAMPLE: {example}\nANSWER: {answer}"
         start = time.time()
         try:
-            r = ask_json(client, model, effort, DRILL_GRADE_PROMPT_FILE, user, GRADE_SCHEMA)
+            r = ask_json(client, model, effort, DRILL_GRADE_PROMPT_FILE, user, DRILL_GRADE_SCHEMA)
         except (anthropic.APIError, RuntimeError) as e:
             print(f"✗ {answer}: {e}")
             continue
         times.append(time.time() - start)
         got = r["verdict"]
         ok = got == expected or (expected == "fix" and got in ("not_natural", "error"))
+        native_note = ""
+        if native_expected:
+            has_native = bool(r["native"].strip()) and r["native"].strip() != answer
+            want = native_expected[0]
+            ok = ok and (has_native if want == "native" else not has_native)
+            native_note = f", native {'given' if has_native else 'empty'} (want {want})"
         passed += ok
-        print(f"{'  ' if ok else '✗ '}{answer}  expected {expected}, got {got}  ({times[-1]:.1f}s)")
+        print(f"{'  ' if ok else '✗ '}{answer}  expected {expected}, got {got}{native_note}  ({times[-1]:.1f}s)")
         print(f"     {situation}  →  {r['reason']}")
+        if r["native"].strip():
+            print(f"     natives often say: {r['native']}   ({r['tip']})")
         if got in ("not_natural", "error") and r["corrected"] != answer:
             print(f"     → {r['corrected']}")
     avg = sum(times) / len(times) if times else 0

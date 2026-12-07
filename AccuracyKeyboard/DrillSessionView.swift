@@ -18,7 +18,7 @@ struct DrillSessionView: View {
     private enum Phase: Equatable {
         case answering
         case checking
-        case correct(String)                          // grader's reason
+        case correct(String, native: String, tip: String)   // reason; more native version + why (empty if already native)
         case notQuite(GradeResult, checked: String)   // red/green vs the text that was checked
         case different(String)                        // doesn't answer the situation
         case unclear                                  // 看不懂
@@ -176,12 +176,18 @@ struct DrillSessionView: View {
     @ViewBuilder
     private var feedback: some View {
         switch phase {
-        case .correct(let reason):
+        case .correct(let reason, let native, let tip):
             FeedbackCard(color: .green, icon: "checkmark.circle.fill", title: "对！") {
                 if !reason.isEmpty {
                     Text(reason).font(.subheadline).foregroundStyle(.secondary)
                 }
-                if !sameText(drill.example, answer) {
+                if !native.isEmpty && !sameText(native, answer) {
+                    // Correct, but a native would usually text it differently.
+                    Text("Natives often say: \(native)").font(.subheadline.weight(.medium))
+                    if !tip.isEmpty {
+                        Text(tip).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                } else if !sameText(drill.example, answer) {
                     Text("Another way to say it: \(drill.example)").font(.subheadline).foregroundStyle(.secondary)
                 }
             }
@@ -266,7 +272,7 @@ struct DrillSessionView: View {
         // Exactly the example? Right, no need to ask Claude.
         if sameText(text, drill.example) {
             right.insert(index)
-            phase = .correct("")
+            phase = .correct("", native: "", tip: "")
             return
         }
         phase = .checking
@@ -277,7 +283,7 @@ struct DrillSessionView: View {
                 switch result.verdict {
                 case "correct":
                     right.insert(index)
-                    phase = .correct(result.reason)
+                    phase = .correct(result.reason, native: result.native ?? "", tip: result.tip ?? "")
                 case "different": phase = .different(result.reason)
                 case "unclear":   phase = .unclear
                 default:          phase = .notQuite(result, checked: text)

@@ -288,10 +288,24 @@ enum ClaudeClient {
         return try JSONDecoder().decode(DrillSet.self, from: json).drills
     }
 
+    /// Redo's answer format plus `native` and `tip` (the "Natives often say" line on 对).
+    static let drillGradeSchema: [String: Any] = [
+        "type": "object",
+        "properties": [
+            "verdict": ["type": "string", "enum": ["correct", "not_natural", "error", "different", "unclear"]],
+            "reason": ["type": "string"],
+            "corrected": ["type": "string"],
+            "native": ["type": "string"],
+            "tip": ["type": "string"],
+        ],
+        "required": ["verdict", "reason", "corrected", "native", "tip"],
+        "additionalProperties": false,
+    ]
+
     /// Grades an answer to a drill. Same verdicts (and GradeResult) as Redo.
     static func gradeDrill(_ drill: Drill, answer: String) async throws -> GradeResult {
         let user = "SITUATION: \(drill.situation)\nPOINT: \(drill.point)\nEXAMPLE: \(drill.example)\nANSWER: \(answer)"
-        let json = try await send(system: drillGradePrompt, user: user, schema: gradeSchema,
+        let json = try await send(system: drillGradePrompt, user: user, schema: drillGradeSchema,
                                   effort: "medium", maxTokens: 2000, model: gradeModel)
         return try JSONDecoder().decode(GradeResult.self, from: json)
     }

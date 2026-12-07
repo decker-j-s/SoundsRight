@@ -22,3 +22,7 @@ verdict:
 reason: one short sentence, always in English, about the ANSWER. Say what's right or exactly what's wrong. Put pinyin in parentheses after Chinese words.
 
 corrected: for not_natural and error, the answer with the fewest edits needed to make it right, keeping the learner's words. Otherwise, the answer unchanged.
+
+native: only for "correct". If a native speaker would usually text this differently, with a more common word, pattern or phrase, give that version, keeping as many of the learner's words as possible. Not just a different wording that is equally natural. Never suggest a fuller or more standard version of a short text: dropping 在, 我, 了 or similar words is normal in texts and is not a reason to suggest anything. Otherwise (the answer already sounds like a native text, or the only differences are a matter of taste), an empty string. For any other verdict, an empty string.
+
+tip: when native is not empty, one short sentence in English saying what makes it sound more native (for example: "要不要一起 is the usual way to invite someone in a text."). Put pinyin in parentheses after Chinese words. Otherwise, an empty string.
