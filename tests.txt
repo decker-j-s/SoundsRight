@@ -1,4 +1,5 @@
 # Test messages: one per line, `message | natural|fix|unclear`, optionally `| polite` or `| formal` (default casual).
+# A fix can also check the fix itself: `| has: 订` (must contain) and `| not: 想念, 这样` (must not contain), so a wrong fix fails too.
 # These are starters. Check the labels with your own judgment, then add
 # 20+ real messages you've actually sent. Include lots of natural ones:
 # the biggest risk is the checker "fixing" things that were already fine.
@@ -17,29 +18,29 @@
 我等下call你 | natural
 
 # Should be corrected
-我昨天不去学校 | fix
-他是很高 | fix
-我们见面明天吧 | fix
-我很累了昨天 | fix
-你有没有吃饭了 | fix
-谢谢你很多 | fix
-我很兴奋见你 | fix
-我想要去中国在明年 | fix
+我昨天不去学校 | fix | has: 没 | not: 不去
+他是很高 | fix | not: 是很
+我们见面明天吧 | fix | not: 见面明天
+我很累了昨天 | fix | not: 了昨天
+你有没有吃饭了 | fix | not: 有没有吃饭了
+谢谢你很多 | fix | not: 你很多
+我很兴奋见你 | fix | not: 兴奋见
+我想要去中国在明年 | fix | has: 想要 | not: 在明年
 
 # English gaps: fill in (rule 6)
-我想 sign up 这个课 | fix
-你能 recommend 一家好吃的餐厅吗 | fix
+我想 sign up 这个课 | fix | has: 报名 | not: sign up
+你能 recommend 一家好吃的餐厅吗 | fix | has: 推荐 | not: recommend
 
 # English Chinese speakers commonly mix in: keep
 OK 我马上到 | natural
 你用 WeChat 还是 WhatsApp | natural
 
 # English gaps where the right word depends on context
-我好 miss 你啊 | fix
-我 miss 了公交车，所以迟到了 | fix
-医生说我每天要 take 两次药 | fix
-这个 app 太 slow 了，还一直 crash | fix
-我昨天 hang out 了一整天，今天得 catch up 作业 | fix
+我好 miss 你啊 | fix | has: 想 | not: miss
+我 miss 了公交车，所以迟到了 | fix | not: miss
+医生说我每天要 take 两次药 | fix | has: 吃 | not: take
+这个 app 太 slow 了，还一直 crash | fix | not: slow, crash
+我昨天 hang out 了一整天，今天得 catch up 作业 | fix | not: hang out, catch up
 
 # Nonsense: should say 看不懂 (unclear), not ✓ and not an invented fix
 asdfjkl qwerty zxcv | unclear
@@ -51,10 +52,10 @@ ksjdhf 的 sdkfj 了吗 | unclear
 ？？？ | natural
 
 # Polite (texting a teacher, boss, older person): too casual → fix
-你什么时候有空？我想问你一个问题 | fix | polite
+你什么时候有空？我想问你一个问题 | fix | polite | has: 您
 发我一下作业 | fix | polite
 老师，我明天不能来上课 | fix | polite
-好的哈哈 | fix | polite
+好的哈哈 | fix | polite | not: 哈哈
 # Polite: already respectful → leave alone
 老师好，请问您明天有空吗？我想请教您一个问题。 | natural | polite
 好的，谢谢老师！ | natural | polite
@@ -76,14 +77,14 @@ ksjdhf 的 sdkfj 了吗 | unclear
 我还没做 | natural
 你买了吗 | natural
 # Missing grammar words are still mistakes (context can't supply these) → must still be caught
-我买了三书 | fix
-我有两哥哥 | fix
-这是我妈妈做饭 | fix
-他跑很快 | fix
-我明天超市 | fix
+我买了三书 | fix | has: 本
+我有两哥哥 | fix | has: 个
+这是我妈妈做饭 | fix | has: 的
+他跑很快 | fix | has: 得
+我明天超市 | fix | has: 去
 # Don't guess the topic and swap a word (活动 got 游戏/运动 while talking about guitar)
 而且我可以看你玩儿我最喜欢的活动 | natural
 # Fix every mistake, not just the main one; 想 = miss is fine (clubs and bars text)
-我想中国的夜店和酒吧，这样在美国平常比较无聊 | fix
+我想中国的夜店和酒吧，这样在美国平常比较无聊 | fix | not: 想念, 这样
 我想中国的夜店和酒吧，美国的跟它们比起来好无聊 | natural
 我好想你 | natural

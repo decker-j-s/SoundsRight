@@ -348,19 +348,34 @@ def terminal_diff(original, corrected):
 
 
 def read_tests(path):
-    """Lines look like `message | natural`, `message | fix`, or `message | fix | polite`. # starts a comment."""
+    """Lines look like `message | natural`, `message | fix`, or `message | fix | polite`. # starts a comment.
+    A fix can also say what the corrected text must or must not contain, so a wrong
+    fix fails too: `message | fix | has: 订 | not: 想念, 这样` (items split by commas)."""
     tests = []
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        # "message | label" or "message | label | tone" (tone defaults to casual)
         parts = [p.strip() for p in line.split("|")]
         message = parts[0]
         label = parts[1].lower() if len(parts) > 1 else ""
-        tone = parts[2].lower() if len(parts) > 2 else "casual"
-        tests.append((message, label, tone))
+        tone, has, has_not = "casual", [], []
+        for part in parts[2:]:
+            if part.startswith("has:"):
+                has = [x.strip() for x in part[4:].split(",") if x.strip()]
+            elif part.startswith("not:"):
+                has_not = [x.strip() for x in part[4:].split(",") if x.strip()]
+            elif part:
+                tone = part.lower()
+        tests.append((message, label, tone, has, has_not))
     return tests
+
+
+def fix_problems(corrected, has, has_not):
+    """What's wrong with the fix itself: a piece it must contain is missing,
+    or a piece it must not contain is still (or newly) there."""
+    return ([f"missing {x}" for x in has if x not in corrected] +
+            [f"still has {x}" for x in has_not if x in corrected])
 
 
 def outcome(label, verdict):
@@ -409,8 +424,9 @@ def write_html(rows, model, path):
     passed = sum(r["outcome"] == "ok" for r in labeled)
     false_alarms = sum(r["outcome"] == "FALSE ALARM" for r in labeled)
     missed = sum(r["outcome"] == "MISSED" for r in labeled)
+    bad_fixes = sum(r["outcome"].startswith("BAD FIX") for r in labeled)
     summary = (
-        f"{passed}/{len(labeled)} as expected · {false_alarms} false alarms · {missed} missed"
+        f"{passed}/{len(labeled)} as expected · {false_alarms} false alarms · {missed} missed · {bad_fixes} bad fixes"
         if labeled else f"{len(rows)} messages"
     )
 
@@ -472,7 +488,7 @@ def main():
         run_grade_tests(anthropic.Anthropic(api_key=load_api_key()), args.model, args.effort or "medium", args.grade)
         return
 
-    tests = [(m, "", args.tone) for m in args.messages]
+    tests = [(m, "", args.tone, [], []) for m in args.messages]
     if args.file:
         tests += read_tests(args.file)
     if not tests:
@@ -480,7 +496,7 @@ def main():
 
     client = anthropic.Anthropic(api_key=load_api_key())
     rows = []
-    for message, label, tone in tests:
+    for message, label, tone, has, has_not in tests:
         start = time.time()
         try:
             result = check(client, args.model, args.effort or "low", message, tone)
@@ -494,6 +510,10 @@ def main():
         seconds = time.time() - start
         verdict = result["verdict"]
         out = outcome(label, verdict)
+        if out == "ok":
+            problems = fix_problems(result["corrected"], has, has_not)
+            if problems:
+                out = "BAD FIX (" + "; ".join(problems) + ")"
         rows.append({"message": message, "label": label, "verdict": verdict, "outcome": out, "result": result})
 
         flag = f"   ← {out}" if out not in ("", "ok") else ""
