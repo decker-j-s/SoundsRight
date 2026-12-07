@@ -81,3 +81,5 @@ ksjdhf 的 sdkfj 了吗 | unclear
 这是我妈妈做饭 | fix
 他跑很快 | fix
 我明天超市 | fix
+# Don't guess the topic and swap a word (活动 got 游戏/运动 while talking about guitar)
+而且我可以看你玩儿我最喜欢的活动 | natural
