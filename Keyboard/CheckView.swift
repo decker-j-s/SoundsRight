@@ -273,8 +273,13 @@ struct CheckView: View {
             }
 
             // How a native speaker might say it, with buttons to hear it or send it instead.
+            // If a native would text it exactly like the fix, a slim card says so
+            // (otherwise the missing card looked like something didn't load).
             if !result.nativeVersion.isEmpty && result.nativeVersion != result.corrected {
                 nativeCard(result.nativeVersion)
+                    .appearIn(order: result.displayChanges.count + 1)
+            } else if result.nativeVersion == result.corrected {
+                nativeSameCard
                     .appearIn(order: result.displayChanges.count + 1)
             }
         }
@@ -320,6 +325,21 @@ struct CheckView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        .background(cardColor, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    // Slim version of the native card: the fix is already how a native would text it.
+    private var nativeSameCard: some View {
+        HStack(spacing: 8) {
+            Label("Native speaker", systemImage: "person.wave.2")
+                .foregroundStyle(.secondary)
+            Spacer()
+            Label("Same as the fix", systemImage: "checkmark")
+                .foregroundStyle(.green)
+        }
+        .font(.caption)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
         .background(cardColor, in: RoundedRectangle(cornerRadius: 14))
     }
 

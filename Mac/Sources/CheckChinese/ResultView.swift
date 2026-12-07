@@ -146,11 +146,30 @@ struct ResultView: View {
                     .appearIn(order: index + 1)
             }
 
+            // Same as the iPhone: a slim card when a native would text it exactly like the fix.
             if !result.nativeVersion.isEmpty && result.nativeVersion != result.corrected {
                 nativeCard(result.nativeVersion)
                     .appearIn(order: result.displayChanges.count + 1)
+            } else if result.nativeVersion == result.corrected {
+                nativeSameCard
+                    .appearIn(order: result.displayChanges.count + 1)
             }
         }
+    }
+
+    // Slim version of the native card: the fix is already how a native would text it.
+    private var nativeSameCard: some View {
+        HStack(spacing: 8) {
+            Label("Native speaker", systemImage: "person.wave.2")
+                .foregroundStyle(.secondary)
+            Spacer()
+            Label("Same as the fix", systemImage: "checkmark")
+                .foregroundStyle(.green)
+        }
+        .font(.caption)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(cardColor, in: RoundedRectangle(cornerRadius: 12))
     }
 
     // Same rule as the iPhone: long native sentence gets the full width,
