@@ -83,3 +83,7 @@ ksjdhf 的 sdkfj 了吗 | unclear
 我明天超市 | fix
 # Don't guess the topic and swap a word (活动 got 游戏/运动 while talking about guitar)
 而且我可以看你玩儿我最喜欢的活动 | natural
+# Fix every mistake, not just the main one; 想 = miss is fine (clubs and bars text)
+我想中国的夜店和酒吧，这样在美国平常比较无聊 | fix
+我想中国的夜店和酒吧，美国的跟它们比起来好无聊 | natural
+我好想你 | natural
