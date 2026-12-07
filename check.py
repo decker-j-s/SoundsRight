@@ -247,12 +247,29 @@ def is_broken(result, message):
     return not result["corrected"].strip() or not result["changes"]
 
 
+def cards_match(result, message):
+    """Same as ClaudeClient.cardsMatch: doing what the change cards say to the
+    message gives exactly the corrected sentence. Can't tell (empty `from`, or
+    not found) counts as a match."""
+    if result["verdict"] not in ("not_natural", "error") or result["corrected"] == message:
+        return True
+    text = message
+    for c in result["changes"]:
+        if not c["from"] or c["from"] not in text:
+            return True
+        text = text.replace(c["from"], c["to"], 1)
+    # Spaces don't count: "我想 sign up 这个课" -> "我想报名这个课" drops the
+    # spaces around the English, but the card only says sign up -> 报名.
+    return "".join(text.split()) == "".join(result["corrected"].split())
+
+
 def check(client, model, effort, message, tone="casual"):
     """Ask Claude about one message. Returns the parsed JSON dict.
     Same as the app: casual sends just the message; polite/formal add a tone line."""
     content = message if tone == "casual" else f"[tone: {tone}]\n{message}"
     # Same as the app: a broken fix (not natural, but empty or with no changes
     # listed) gets one automatic retry.
+    mismatched = None
     for attempt in (1, 2):
         response = client.messages.create(
             model=model,
@@ -267,12 +284,21 @@ def check(client, model, effort, message, tone="casual"):
             raise RuntimeError("reply was cut off")
         text = next(block.text for block in response.content if block.type == "text")
         result = json.loads(text)
-        if not is_broken(result, message):
+        if is_broken(result, message):
+            print(f"  (broken answer on try {attempt}: {result['verdict']}, corrected={result['corrected']!r}, "
+                  f"{len(result['changes'])} changes)", file=sys.stderr)
+            continue
+        if cards_match(result, message):
             break
-        print(f"  (broken answer on try {attempt}: {result['verdict']}, corrected={result['corrected']!r}, "
-              f"{len(result['changes'])} changes)", file=sys.stderr)
+        # Same as the app: cards that don't match the corrected sentence get
+        # one retry; if the second answer doesn't match either, keep it.
+        print(f"  (cards don't match corrected on try {attempt}: {message!r} -> {result['corrected']!r}, "
+              f"cards {[(c['from'], c['to']) for c in result['changes']]})", file=sys.stderr)
+        mismatched = result
     else:
-        raise RuntimeError("no clear answer after 2 tries")
+        if mismatched is None:
+            raise RuntimeError("no clear answer after 2 tries")
+        result = mismatched
 
     # The guardrail (same as the keyboard): natural verdict or no actual
     # change means ✓ with no changes, whatever else the model said.

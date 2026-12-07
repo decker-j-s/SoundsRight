@@ -77,13 +77,40 @@ enum ClaudeClient {
         // with an empty fix or no changes listed (the screen then showed the
         // whole message crossed out). If that happens, ask again once,
         // the same way tapping Check a second time fixed it.
+        // Also ask again once if the change cards don't match the corrected
+        // sentence (a card said 的 was removed, but the sentence kept it).
+        // If the second answer doesn't match either, show it anyway.
+        var mismatched: CheckResult? = nil
         for _ in 1...2 {
             let json = try await send(system: systemPrompt, user: content, schema: schema,
                                       effort: "low", maxTokens: 4000, model: checkModel)
             let result = try JSONDecoder().decode(CheckResult.self, from: json)
-            if !isBroken(result, original: message) { return result }
+            if isBroken(result, original: message) { continue }
+            if cardsMatch(result, original: message) { return result }
+            mismatched = result
         }
+        if let result = mismatched { return result }
         throw CheckError.unexpected("Couldn't get a clear answer. Tap Check to try again.")
+    }
+
+    /// True if doing what the change cards say to the original message gives
+    /// exactly the corrected sentence. Each card's `from` is swapped for its
+    /// `to`, in order. If a card can't be applied (its `from` is empty or not
+    /// in the message), we can't tell, so we trust the answer.
+    static func cardsMatch(_ r: CheckResult, original: String) -> Bool {
+        guard r.verdict == "not_natural" || r.verdict == "error", r.corrected != original else { return true }
+        var text = original
+        for change in r.changes {
+            guard !change.from.isEmpty, let range = text.range(of: change.from) else { return true }
+            text.replaceSubrange(range, with: change.to)
+        }
+        // Spaces don't count: "我想 sign up 这个课" → "我想报名这个课" drops
+        // the spaces around the English, but the card only says sign up → 报名.
+        return withoutSpaces(text) == withoutSpaces(r.corrected)
+    }
+
+    private static func withoutSpaces(_ s: String) -> String {
+        s.filter { !$0.isWhitespace }
     }
 
     /// A "fix" that has nothing in it: an empty corrected message, or a
