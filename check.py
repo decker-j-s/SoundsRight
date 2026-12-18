@@ -231,6 +231,61 @@ def cached(text):
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
+class ServerClient:
+    """Sends requests through the AccuracyKeyboard server (Server/), like the
+    apps do, instead of straight to Claude. Looks like the anthropic client to
+    the rest of this file: client.messages.create(...) works the same.
+
+    The server picks the prompt itself from a task name ("check", "tag", …),
+    so this finds the task by matching the prompt text against the same files."""
+
+    def __init__(self, url, token):
+        self.url = url.rstrip("/") + "/claude"
+        self.token = token
+        self.tasks = {f.read_text(encoding="utf-8"): task for task, f in [
+            ("check", PROMPT_FILE), ("tag", TAG_PROMPT_FILE), ("grade", GRADE_PROMPT_FILE),
+            ("drill", DRILL_PROMPT_FILE), ("drill-grade", DRILL_GRADE_PROMPT_FILE),
+            ("word", HERE / "Keyboard" / "word-prompt.md")]}
+        self.messages = self
+
+    def create(self, model, max_tokens, system, messages, output_config):
+        import urllib.request, urllib.error
+        from types import SimpleNamespace
+        body = {
+            "task": self.tasks[system[0]["text"]],
+            "user": messages[0]["content"],
+            "schema": output_config["format"]["schema"],
+            "effort": output_config["effort"],
+            "maxTokens": max_tokens,
+            "model": model,
+        }
+        request = urllib.request.Request(self.url, data=json.dumps(body).encode(), method="POST", headers={
+            "content-type": "application/json", "x-app-token": self.token, "user-agent": "check.py"})
+        try:
+            # python.org's Python on macOS has no certificate list of its own;
+            # certifi's (installed with the anthropic library) fills that in.
+            import ssl, certifi
+            context = ssl.create_default_context(cafile=certifi.where())
+            with urllib.request.urlopen(request, timeout=60, context=context) as response:
+                data = json.loads(response.read())
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"server said {e.code}: {e.read().decode(errors='replace')}")
+        return SimpleNamespace(
+            stop_reason=data.get("stop_reason"),
+            content=[SimpleNamespace(type=b.get("type"), text=b.get("text")) for b in data.get("content", [])])
+
+
+def make_client():
+    """Through the server if Secrets.swift has its address (same path as the
+    apps), else straight to Claude with ANTHROPIC_API_KEY."""
+    secrets = SECRETS_FILE.read_text() if SECRETS_FILE.exists() else ""
+    url = re.search(r'serverURL\s*=\s*"([^"]+)"', secrets)
+    token = re.search(r'appToken\s*=\s*"([^"]+)"', secrets)
+    if url and token and not os.environ.get("ANTHROPIC_API_KEY"):
+        return ServerClient(url.group(1), token.group(1))
+    return anthropic.Anthropic(api_key=load_api_key())
+
+
 def load_api_key():
     if os.environ.get("ANTHROPIC_API_KEY"):
         return os.environ["ANTHROPIC_API_KEY"]
@@ -509,16 +564,16 @@ def main():
 
     if args.drills:
         points = [tuple(part.strip() for part in d.split("|")) for d in args.drills]
-        for d in make_drills(anthropic.Anthropic(api_key=load_api_key()), points):
+        for d in make_drills(make_client(), points):
             print(f"[{d['point']}]\n  {d['situation']}\n  e.g. {d['example']}\n")
         return
     if args.drill_grade:
         model = args.model   # the app grades drills on Sonnet (the default)
-        run_drill_grade_tests(anthropic.Anthropic(api_key=load_api_key()), model, args.effort or "medium", args.drill_grade)
+        run_drill_grade_tests(make_client(), model, args.effort or "medium", args.drill_grade)
         return
 
     if args.grade:
-        run_grade_tests(anthropic.Anthropic(api_key=load_api_key()), args.model, args.effort or "medium", args.grade)
+        run_grade_tests(make_client(), args.model, args.effort or "medium", args.grade)
         return
 
     tests = [(m, "", args.tone, [], []) for m in args.messages]
@@ -527,7 +582,7 @@ def main():
     if not tests:
         parser.error("give a message or --file tests.txt")
 
-    client = anthropic.Anthropic(api_key=load_api_key())
+    client = make_client()
     rows = []
     for message, label, tone, has, has_not in tests:
         start = time.time()

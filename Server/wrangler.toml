@@ -1,0 +1,20 @@
+# Cloudflare settings for the AccuracyKeyboard server.
+# Deploy with `npm run deploy` (from this folder). Secrets (the Claude API key
+# and the app token) are NOT in this file: they're stored in Cloudflare with
+# `npx wrangler secret put NAME`, so they never end up in git.
+name = "accuracy-keyboard"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Lets the code import the prompt files (Keyboard/*.md) as plain text, so the
+# server always uses the same prompts as check.py.
+[[rules]]
+type = "Text"
+globs = ["**/*.md"]
+fallthrough = true
+
+# Serve at https://accuracy-keyboard.accuracykb.workers.dev only (no extra
+# per-version preview addresses).
+workers_dev = true
+preview_urls = false

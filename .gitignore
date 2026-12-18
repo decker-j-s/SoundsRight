@@ -14,3 +14,8 @@ __pycache__/
 # Mac version build output
 Mac/.build/
 Mac/build/
+
+# Server (Cloudflare Worker): installed packages and local files
+Server/node_modules/
+Server/.wrangler/
+Server/.dev.vars

@@ -31,16 +31,8 @@ enum ClaudeClient {
         }
     }
 
-    // prompt.md is copied into the keyboard bundle, so it stays the one
-    // source of truth for the prompt (shared with check.py).
-    static let systemPrompt: String = {
-        guard let url = Bundle.main.url(forResource: "prompt", withExtension: "md"),
-              let text = try? String(contentsOf: url, encoding: .utf8) else {
-            fatalError("prompt.md is missing from the Keyboard target. Check its Target Membership in Xcode.")
-        }
-        return text
-    }()
-
+    // The prompts (Keyboard/*.md) live on the server now: Server/src/index.ts
+    // builds them in when it's deployed, and check.py reads the same files.
     // The JSON schema the answer must follow. "Structured outputs" makes
     // the API guarantee the reply matches it, so decoding can't fail on
     // a stray sentence of chat.
@@ -82,7 +74,7 @@ enum ClaudeClient {
         // If the second answer doesn't match either, show it anyway.
         var mismatched: CheckResult? = nil
         for _ in 1...2 {
-            let json = try await send(system: systemPrompt, user: content, schema: schema,
+            let json = try await send(task: "check", user: content, schema: schema,
                                       effort: "low", maxTokens: 4000, model: checkModel)
             let decoded = try JSONDecoder().decode(CheckResult.self, from: json)
             let result = chinesePunctuation(decoded, original: message)
@@ -160,14 +152,6 @@ enum ClaudeClient {
     // A separate, second request (tag-prompt.md) that labels a correction
     // after it's already on screen. Kept apart from the check so labeling
     // can't nudge the check into "fixing" things that were fine.
-    static let tagPrompt: String = {
-        guard let url = Bundle.main.url(forResource: "tag-prompt", withExtension: "md"),
-              let text = try? String(contentsOf: url, encoding: .utf8) else {
-            fatalError("tag-prompt.md is missing from the app bundle.")
-        }
-        return text
-    }()
-
     static let tagSchema: [String: Any] = [
         "type": "object",
         "properties": [
@@ -202,7 +186,7 @@ enum ClaudeClient {
             user += "Existing point names:\n" + existingPoints.map { "- \($0)" }.joined(separator: "\n") + "\n\n"
         }
         user += "Tone: \(tone.rawValue)\nOriginal: \(original)\nCorrected: \(result.corrected)\nChanges:\n\(changes)"
-        let json = try await send(system: tagPrompt, user: user, schema: tagSchema,
+        let json = try await send(task: "tag", user: user, schema: tagSchema,
                                   effort: "low", maxTokens: 2000)
         return try JSONDecoder().decode(TagResult.self, from: json)
     }
@@ -213,14 +197,6 @@ enum ClaudeClient {
     // uses the smarter model. Each word is explained once and then saved on
     // the phone (WordNotes), so the higher price is paid only once per word.
     static let wordModel = "claude-sonnet-5-5"
-
-    static let wordPrompt: String = {
-        guard let url = Bundle.main.url(forResource: "word-prompt", withExtension: "md"),
-              let text = try? String(contentsOf: url, encoding: .utf8) else {
-            fatalError("word-prompt.md is missing from the app bundle.")
-        }
-        return text
-    }()
 
     static let wordSchema: [String: Any] = [
         "type": "object",
@@ -257,7 +233,7 @@ enum ClaudeClient {
 
     /// `point` is the journal label, e.g. "订 = book / reserve".
     static func explainWord(_ point: String) async throws -> WordExplanation {
-        let json = try await send(system: wordPrompt, user: "Word: \(point)", schema: wordSchema,
+        let json = try await send(task: "word", user: "Word: \(point)", schema: wordSchema,
                                   effort: "medium", maxTokens: 4000, model: wordModel)
         return try JSONDecoder().decode(WordExplanation.self, from: json)
     }
@@ -269,14 +245,6 @@ enum ClaudeClient {
     // 108/108 on grade-tests.txt (3 runs) where Haiku missed 1-3 per run,
     // at the same speed (~2 s). See Keyboard/grade-prompt.md.
     static let gradeModel = "claude-sonnet-5-5"
-
-    static let gradePrompt: String = {
-        guard let url = Bundle.main.url(forResource: "grade-prompt", withExtension: "md"),
-              let text = try? String(contentsOf: url, encoding: .utf8) else {
-            fatalError("grade-prompt.md is missing from the app bundle.")
-        }
-        return text
-    }()
 
     static let gradeSchema: [String: Any] = [
         "type": "object",
@@ -291,7 +259,7 @@ enum ClaudeClient {
 
     static func grade(original: String, savedFix: String, tone: Tone, answer: String) async throws -> GradeResult {
         let user = "ORIGINAL: \(original)\nSAVED FIX: \(savedFix)\nTONE: \(tone.rawValue)\nANSWER: \(answer)"
-        let json = try await send(system: gradePrompt, user: user, schema: gradeSchema,
+        let json = try await send(task: "grade", user: user, schema: gradeSchema,
                                   effort: "medium", maxTokens: 2000, model: gradeModel)
         return try JSONDecoder().decode(GradeResult.self, from: json)
     }
@@ -300,22 +268,6 @@ enum ClaudeClient {
 
     // Writing the drills and grading them both use Sonnet, like the Redo
     // grader: a wrong grade teaches the wrong thing.
-    static let drillPrompt: String = {
-        guard let url = Bundle.main.url(forResource: "drill-prompt", withExtension: "md"),
-              let text = try? String(contentsOf: url, encoding: .utf8) else {
-            fatalError("drill-prompt.md is missing from the app bundle.")
-        }
-        return text
-    }()
-
-    static let drillGradePrompt: String = {
-        guard let url = Bundle.main.url(forResource: "drill-grade-prompt", withExtension: "md"),
-              let text = try? String(contentsOf: url, encoding: .utf8) else {
-            fatalError("drill-grade-prompt.md is missing from the app bundle.")
-        }
-        return text
-    }()
-
     static let drillSchema: [String: Any] = [
         "type": "object",
         "properties": [
@@ -344,7 +296,7 @@ enum ClaudeClient {
         let list = points.enumerated().map { i, p in
             "\(i + 1). \(p.point)\n   Their mistake: \(p.original) → fixed: \(p.corrected)"
         }.joined(separator: "\n")
-        let json = try await send(system: drillPrompt, user: "Weak points:\n\(list)", schema: drillSchema,
+        let json = try await send(task: "drill", user: "Weak points:\n\(list)", schema: drillSchema,
                                   effort: "low", maxTokens: 3000, model: gradeModel)
         return try JSONDecoder().decode(DrillSet.self, from: json).drills
     }
@@ -366,36 +318,33 @@ enum ClaudeClient {
     /// Grades an answer to a drill. Same verdicts (and GradeResult) as Redo.
     static func gradeDrill(_ drill: Drill, answer: String) async throws -> GradeResult {
         let user = "SITUATION: \(drill.situation)\nPOINT: \(drill.point)\nEXAMPLE: \(drill.example)\nANSWER: \(answer)"
-        let json = try await send(system: drillGradePrompt, user: user, schema: drillGradeSchema,
+        let json = try await send(task: "drill-grade", user: user, schema: drillGradeSchema,
                                   effort: "medium", maxTokens: 2000, model: gradeModel)
         return try JSONDecoder().decode(GradeResult.self, from: json)
     }
 
-    // MARK: - The actual API call (shared by check and tag)
+    // MARK: - The actual API call (shared by every request above)
 
-    /// Sends one request and returns the JSON text of the answer.
-    private static func send(system: String, user: String, schema: [String: Any],
+    /// Sends one request through our server (Server/ in the repo) and returns
+    /// the JSON text of the answer. The app says WHICH job it wants ("check",
+    /// "tag", …); the server adds the prompt for that job and the secret API
+    /// key, calls Claude, and passes the reply back unchanged. So the API key
+    /// is no longer inside the app, and prompts can change without an update.
+    private static func send(task: String, user: String, schema: [String: Any],
                              effort: String, maxTokens: Int, model chosenModel: String? = nil) async throws -> Data {
-        var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
+        var request = URLRequest(url: URL(string: Secrets.serverURL + "/claude")!)
         request.httpMethod = "POST"
         request.timeoutInterval = 30
-        request.setValue(Secrets.anthropicAPIKey, forHTTPHeaderField: "x-api-key")
-        request.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
+        request.setValue(Secrets.appToken, forHTTPHeaderField: "x-app-token")
         request.setValue("application/json", forHTTPHeaderField: "content-type")
 
         let body: [String: Any] = [
+            "task": task,
+            "user": user,
+            "schema": schema,
+            "effort": effort,
+            "maxTokens": maxTokens,
             "model": chosenModel ?? model,   // the fast model unless a request picks another
-            "max_tokens": maxTokens,
-            // Prompt caching: the API keeps the instructions for 5 minutes, and
-            // re-sending them in that time costs 5% of the normal price (a check
-            // within 5 min of the last one: ~$0.001 instead of ~$0.007). Answers
-            // are identical. Prompts under ~512 tokens just don't get cached.
-            "system": [["type": "text", "text": system, "cache_control": ["type": "ephemeral"]]],
-            "messages": [["role": "user", "content": user]],
-            "output_config": [
-                "effort": effort,
-                "format": ["type": "json_schema", "schema": schema],
-            ],
         ]
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 

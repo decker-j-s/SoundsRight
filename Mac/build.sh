@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds the Mac version and installs it into ~/Applications.
-# Run again after any change (including prompt.md), like pressing ▶ for the phone.
+# Run again after any Swift change, like pressing ▶ for the phone.
+# Prompt changes (Keyboard/*.md) go live with `npm run deploy` in Server/ instead.
 #
 #   ./Mac/build.sh
 set -euo pipefail
@@ -14,8 +15,6 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/CheckChinese "$APP/Contents/MacOS/"
 cp Info.plist "$APP/Contents/"
-cp ../Keyboard/prompt.md "$APP/Contents/Resources/"   # the same prompt the phone uses
-cp ../Keyboard/tag-prompt.md "$APP/Contents/Resources/"   # labels corrections for the journal
 
 # Sign it. Prefer the Apple Development certificate Xcode created for the
 # phone: then macOS remembers the Accessibility permission across rebuilds.
