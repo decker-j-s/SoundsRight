@@ -84,13 +84,46 @@ enum ClaudeClient {
         for _ in 1...2 {
             let json = try await send(system: systemPrompt, user: content, schema: schema,
                                       effort: "low", maxTokens: 4000, model: checkModel)
-            let result = try JSONDecoder().decode(CheckResult.self, from: json)
+            let decoded = try JSONDecoder().decode(CheckResult.self, from: json)
+            let result = chinesePunctuation(decoded, original: message)
             if isBroken(result, original: message) { continue }
             if cardsMatch(result, original: message) { return result }
             mismatched = result
         }
         if let result = mismatched { return result }
         throw CheckError.unexpected("Couldn't get a clear answer. Tap Check to try again.")
+    }
+
+    /// The model sometimes writes English punctuation in a Chinese fix
+    /// (高,我很满足 instead of 高，我很满足). That shows up as a change the
+    /// learner never needed, and makes the cards check fail for no reason.
+    /// So an English , ? ! : ; right after a Chinese character becomes the
+    /// Chinese one, unless the learner typed that English mark themselves.
+    static func chinesePunctuation(_ r: CheckResult, original: String) -> CheckResult {
+        let chineseMark: [Character: Character] = [",": "，", "?": "？", "!": "！", ":": "：", ";": "；"]
+        func fix(_ text: String) -> String {
+            var out = ""
+            var previous: Character? = nil
+            for ch in text {
+                if let wide = chineseMark[ch], !original.contains(ch),
+                   let p = previous, isChineseCharacter(p) {
+                    out.append(wide)
+                } else {
+                    out.append(ch)
+                }
+                previous = ch
+            }
+            return out
+        }
+        return CheckResult(verdict: r.verdict,
+                           corrected: fix(r.corrected),
+                           changes: r.changes.map { .init(from: fix($0.from), to: fix($0.to), reason: $0.reason) },
+                           nativeVersion: fix(r.nativeVersion))
+    }
+
+    private static func isChineseCharacter(_ ch: Character) -> Bool {
+        guard let v = ch.unicodeScalars.first?.value else { return false }
+        return (0x4E00...0x9FFF).contains(v) || (0x3400...0x4DBF).contains(v)
     }
 
     /// True if doing what the change cards say to the original message gives
@@ -104,13 +137,14 @@ enum ClaudeClient {
             guard !change.from.isEmpty, let range = text.range(of: change.from) else { return true }
             text.replaceSubrange(range, with: change.to)
         }
-        // Spaces don't count: "我想 sign up 这个课" → "我想报名这个课" drops
-        // the spaces around the English, but the card only says sign up → 报名.
-        return withoutSpaces(text) == withoutSpaces(r.corrected)
+        // Spaces and punctuation don't count: "我想 sign up 这个课" → "我想报名这个课"
+        // drops the spaces around the English, and a comma the model added
+        // without a card still shows in the red/green view.
+        return lettersOnly(text) == lettersOnly(r.corrected)
     }
 
-    private static func withoutSpaces(_ s: String) -> String {
-        s.filter { !$0.isWhitespace }
+    private static func lettersOnly(_ s: String) -> String {
+        s.filter { !$0.isWhitespace && !$0.isPunctuation }
     }
 
     /// A "fix" that has nothing in it: an empty corrected message, or a

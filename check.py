@@ -13,6 +13,7 @@ Keyboard/Secrets.swift, so you only have to paste it in one place.
 """
 
 import argparse
+import unicodedata
 import difflib
 import html
 import json
@@ -258,9 +259,41 @@ def cards_match(result, message):
         if not c["from"] or c["from"] not in text:
             return True
         text = text.replace(c["from"], c["to"], 1)
-    # Spaces don't count: "我想 sign up 这个课" -> "我想报名这个课" drops the
-    # spaces around the English, but the card only says sign up -> 报名.
-    return "".join(text.split()) == "".join(result["corrected"].split())
+    # Spaces and punctuation don't count: "我想 sign up 这个课" -> "我想报名这个课"
+    # drops the spaces around the English, and a comma the model added without
+    # a card still shows in the red/green view.
+    return letters_only(text) == letters_only(result["corrected"])
+
+
+def letters_only(s):
+    return "".join(ch for ch in s if not ch.isspace() and not unicodedata.category(ch).startswith("P"))
+
+
+CHINESE_MARK = {",": "，", "?": "？", "!": "！", ":": "：", ";": "；"}
+
+
+def is_chinese_character(ch):
+    return "\u4e00" <= ch <= "\u9fff" or "\u3400" <= ch <= "\u4dbf"
+
+
+def chinese_punctuation(result, message):
+    """Same as ClaudeClient.chinesePunctuation: an English , ? ! : ; right after
+    a Chinese character becomes the Chinese one, unless the learner typed that
+    English mark themselves (the model sometimes writes 高,我很满足)."""
+    def fix(text):
+        out = []
+        for i, ch in enumerate(text):
+            if ch in CHINESE_MARK and ch not in message and i > 0 and is_chinese_character(text[i - 1]):
+                out.append(CHINESE_MARK[ch])
+            else:
+                out.append(ch)
+        return "".join(out)
+    result["corrected"] = fix(result["corrected"])
+    result["native_version"] = fix(result.get("native_version", ""))
+    for c in result["changes"]:
+        c["from"] = fix(c["from"])
+        c["to"] = fix(c["to"])
+    return result
 
 
 def check(client, model, effort, message, tone="casual"):
@@ -283,7 +316,7 @@ def check(client, model, effort, message, tone="casual"):
         if response.stop_reason == "max_tokens":
             raise RuntimeError("reply was cut off")
         text = next(block.text for block in response.content if block.type == "text")
-        result = json.loads(text)
+        result = chinese_punctuation(json.loads(text), message)
         if is_broken(result, message):
             print(f"  (broken answer on try {attempt}: {result['verdict']}, corrected={result['corrected']!r}, "
                   f"{len(result['changes'])} changes)", file=sys.stderr)
