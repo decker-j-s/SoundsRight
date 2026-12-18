@@ -21,7 +21,33 @@ struct JournalView: View {
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Journal")
+            .toolbar {
+                if !store.entries.isEmpty {
+                    // Opens the share sheet (Copy, AirDrop, Notes…) with every
+                    // saved message as plain text, one per line.
+                    ShareLink(item: exportText) {
+                        Label("Export", systemImage: "square.and.arrow.up")
+                    }
+                }
+            }
         }
+    }
+
+    /// Your original messages, oldest first, one per line, no repeats.
+    /// Line breaks inside a message become spaces so each message stays on one line.
+    private var exportText: String {
+        var seen = Set<String>()
+        var lines: [String] = []
+        for entry in store.entries.reversed() {
+            let line = entry.original
+                .components(separatedBy: .newlines)
+                .joined(separator: " ")
+                .trimmingCharacters(in: .whitespaces)
+            if !line.isEmpty && seen.insert(line).inserted {
+                lines.append(line)
+            }
+        }
+        return lines.joined(separator: "\n")
     }
 
     // MARK: - Sections
