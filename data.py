@@ -215,15 +215,8 @@ def import_inbox(ds):
     """Pulls checks from the server's database (the "inbox") with wrangler.
     Only devices with sharing on are in there. Each becomes a raw Claude
     judgment, with the model, prompt version and what the user did next."""
-    import subprocess
-    result = subprocess.run(
-        ["npx", "wrangler", "d1", "execute", "accuracy-keyboard", "--remote", "--json", "--command",
-         "SELECT id, created, device, model, prompt_version, user, answer, action FROM checks "
-         "WHERE task = 'check' AND answer IS NOT NULL ORDER BY created"],
-        cwd=HERE / "Server", capture_output=True, text=True)
-    if result.returncode != 0:
-        sys.exit("Couldn't read the inbox:\n" + result.stderr[-800:])
-    rows = json.loads(result.stdout)[0]["results"]
+    rows = query_server("SELECT id, created, device, model, prompt_version, user, answer, action FROM checks "
+                        "WHERE task = 'check' AND answer IS NOT NULL ORDER BY created")
     skip = skipped()
     for row in rows:
         user, tone = row["user"], "casual"
@@ -237,7 +230,12 @@ def import_inbox(ds):
         ds.add_source(r, f"inbox:{row['id'][:8]}")
         if row["action"] and not r["user_action"]:
             r["user_action"] = row["action"]
+        # Older imports didn't save the device; fill it in so deletion works for them too.
+        for j in r["judgments"]:
+            if j.get("date") == row["created"] and not j.get("device"):
+                j["device"], j["check_id"] = row["device"], row["id"]
         ds.add_judgment(r, {"by": "claude", "quality": "raw", "verdict": answer.get("verdict"),
+                            "device": row["device"], "check_id": row["id"],
                             "corrected": answer.get("corrected"), "changes": answer.get("changes"),
                             "model": row["model"], "prompt_version": row["prompt_version"],
                             "user_action": row["action"], "date": row["created"]})
@@ -248,6 +246,41 @@ def import_inbox(ds):
                 j["quality"] = "silver"
                 j["note"] = f"user tapped {'Use native' if row['action'] == 'native' else 'Replace'}"
     print(f"Read {len(rows)} saved checks from the inbox.")
+    apply_deletions(ds)
+
+
+def query_server(sql):
+    """Runs a read-only SQL query on the server's database with wrangler."""
+    import subprocess
+    result = subprocess.run(["npx", "wrangler", "d1", "execute", "accuracy-keyboard", "--remote", "--json",
+                             "--command", sql], cwd=HERE / "Server", capture_output=True, text=True)
+    if result.returncode != 0:
+        sys.exit("Couldn't read the server's database:\n" + result.stderr[-800:])
+    return json.loads(result.stdout)[0]["results"]
+
+
+def apply_deletions(ds):
+    """Someone tapped Delete my data: the server already deleted their checks.
+    Remove the copies in the library too: every answer from that device, and
+    any message that only came from it."""
+    gone = {row["device"] for row in query_server("SELECT device FROM deletions")}
+    if not gone:
+        return
+    removed = 0
+    for r in ds.records:
+        mine = [j for j in r["judgments"] if j.get("device") in gone]
+        if not mine:
+            continue
+        ids = {j.get("check_id", "")[:8] for j in mine}
+        r["judgments"] = [j for j in r["judgments"] if j.get("device") not in gone]
+        r["sources"] = [s for s in r["sources"] if not (s.startswith("inbox:") and s[6:] in ids)]
+        if not any(j.get("user_action") for j in r["judgments"]):
+            r["user_action"] = None
+        removed += len(mine)
+    before = len(ds.records)
+    ds.records = [r for r in ds.records if r["sources"]]   # nothing else ever had it: remove the message
+    ds.by_message = {r["message"]: r for r in ds.records}
+    print(f"Deletion requests: removed {removed} answers and {before - len(ds.records)} messages.")
 
 
 # ---------- reading the data ----------
