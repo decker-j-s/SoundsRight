@@ -23,9 +23,19 @@ struct JournalView: View {
             .navigationTitle("Journal")
             .toolbar {
                 if !store.entries.isEmpty {
-                    // Opens the share sheet (Copy, AirDrop, Notes…) with every
-                    // saved message as plain text, one per line.
-                    ShareLink(item: exportText) {
+                    // A small menu with two ways to export. Each opens the
+                    // share sheet (Copy, AirDrop, Notes…).
+                    Menu {
+                        // Every saved message as plain text, one per line.
+                        ShareLink(item: exportText) {
+                            Label("Share my texts", systemImage: "text.bubble")
+                        }
+                        // The journal file itself (fixes, reasons, labels), for
+                        // the dataset on the Mac: AirDrop it, then data.py import.
+                        ShareLink(item: Journal.fileURL) {
+                            Label("Export full data", systemImage: "doc.badge.arrow.up")
+                        }
+                    } label: {
                         Label("Export", systemImage: "square.and.arrow.up")
                     }
                 }
