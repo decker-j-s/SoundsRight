@@ -30,7 +30,7 @@ struct LaunchContainer: View {
 
     var body: some View {
         ZStack {
-            ContentView()
+            RootView()
 
             if showSplash {
                 blue
@@ -71,6 +71,19 @@ struct LaunchContainer: View {
             withAnimation(.easeIn(duration: 0.35)) { step = 4 }
             try? await Task.sleep(for: .seconds(0.35))
             showSplash = false
+        }
+    }
+}
+
+/// The first time the app opens: setup (OnboardingView). After that: the app.
+struct RootView: View {
+    @AppStorage("onboarded") private var onboarded = false
+
+    var body: some View {
+        if onboarded {
+            ContentView()
+        } else {
+            OnboardingView { withAnimation { onboarded = true } }
         }
     }
 }

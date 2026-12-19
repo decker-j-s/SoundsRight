@@ -13,6 +13,13 @@ class KeyboardViewController: UIInputViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
+        // Tell the iPhone app that Full Access is on, so its setup screen can
+        // show a green check. (Without Full Access the keyboard can't write
+        // to the shared settings, so this only ever saves "true".)
+        if hasFullAccess {
+            UserDefaults(suiteName: "group.com.jacobdecker.AccuracyKeyboard")?.set(true, forKey: "keyboardFullAccess")
+        }
+
         let checkView = CheckView(
             model: model,
             // Only show 🌐 if the iPhone doesn't already show one below the keyboard.
