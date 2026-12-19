@@ -4,6 +4,7 @@ import SwiftUI
 // English words you had to look up, then your recent corrections.
 struct JournalView: View {
     @ObservedObject var store: JournalStore
+    @State private var showSettings = false
 
     var body: some View {
         NavigationStack {
@@ -21,22 +22,31 @@ struct JournalView: View {
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Journal")
+            .sheet(isPresented: $showSettings) { SettingsView() }
             .toolbar {
-                if !store.entries.isEmpty {
-                    // A small menu with two ways to export. Each opens the
-                    // share sheet (Copy, AirDrop, Notes…).
-                    Menu {
-                        // Every saved message as plain text, one per line.
-                        ShareLink(item: exportText) {
-                            Label("Share my texts", systemImage: "text.bubble")
+                // Settings: keyboard status, the sharing switch, Delete my data.
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showSettings = true } label: {
+                        Label("Settings", systemImage: "gearshape")
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if !store.entries.isEmpty {
+                        // A small menu with two ways to export. Each opens the
+                        // share sheet (Copy, AirDrop, Notes…).
+                        Menu {
+                            // Every saved message as plain text, one per line.
+                            ShareLink(item: exportText) {
+                                Label("Share my texts", systemImage: "text.bubble")
+                            }
+                            // The journal file itself (fixes, reasons, labels), for
+                            // the dataset on the Mac: AirDrop it, then data.py import.
+                            ShareLink(item: Journal.fileURL) {
+                                Label("Export full data", systemImage: "doc.badge.arrow.up")
+                            }
+                        } label: {
+                            Label("Export", systemImage: "square.and.arrow.up")
                         }
-                        // The journal file itself (fixes, reasons, labels), for
-                        // the dataset on the Mac: AirDrop it, then data.py import.
-                        ShareLink(item: Journal.fileURL) {
-                            Label("Export full data", systemImage: "doc.badge.arrow.up")
-                        }
-                    } label: {
-                        Label("Export", systemImage: "square.and.arrow.up")
                     }
                 }
             }

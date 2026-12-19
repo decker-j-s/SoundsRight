@@ -47,6 +47,22 @@ enum ClaudeClient {
     /// so Replace / Undo / Use native can be recorded for it.
     static var lastCheckID: String?
 
+    /// "Delete my data": the server deletes every check this device shared.
+    /// Then the device gets a new anonymous ID, so anything shared later
+    /// isn't linked to the old data.
+    static func deleteSharedData() async throws {
+        var request = URLRequest(url: URL(string: Secrets.serverURL + "/delete")!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue(Secrets.appToken, forHTTPHeaderField: "x-app-token")
+        request.setValue(deviceID, forHTTPHeaderField: "x-device-id")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw CheckError.http(status, String(decoding: data, as: UTF8.self)) }
+        settings.removeObject(forKey: "deviceID")   // the next request makes a new one
+        lastCheckID = nil
+    }
+
     /// Replace and Use native both put text in the message box; this tells
     /// them apart and reports which one it was.
     static func reportReplace(with text: String, result: CheckResult) {
