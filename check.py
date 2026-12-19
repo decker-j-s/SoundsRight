@@ -231,6 +231,9 @@ def cached(text):
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
+RUN_DEVICE_ID = str(__import__('uuid').uuid4()).upper()
+
+
 class ServerClient:
     """Sends requests through the AccuracyKeyboard server (Server/), like the
     apps do, instead of straight to Claude. Looks like the anthropic client to
@@ -260,7 +263,10 @@ class ServerClient:
             "model": model,
         }
         request = urllib.request.Request(self.url, data=json.dumps(body).encode(), method="POST", headers={
-            "content-type": "application/json", "x-app-token": self.token, "user-agent": "check.py"})
+            "content-type": "application/json", "x-app-token": self.token, "user-agent": "check.py",
+            # A new anonymous device ID for each run, so test runs don't use up a
+            # phone's daily limit. check.py never sends x-share: tests aren't saved.
+            "x-device-id": RUN_DEVICE_ID})
         try:
             # python.org's Python on macOS has no certificate list of its own;
             # certifi's (installed with the anthropic library) fills that in.

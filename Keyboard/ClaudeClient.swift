@@ -14,6 +14,61 @@ enum ClaudeClient {
     // prompt is cached (see `send`).
     static let checkModel = "claude-sonnet-5-5"
 
+    // Settings shared by the keyboard and the iPhone app (the App Group), so
+    // one phone has one ID. On the Mac it's just the Mac's own settings file.
+    private static let settings = UserDefaults(suiteName: "group.com.jacobdecker.AccuracyKeyboard") ?? .standard
+
+    /// An anonymous ID for this phone or Mac: a random UUID made once, then
+    /// kept. The server uses it for the daily limits (and, if sharing is on,
+    /// to group checks). It isn't tied to a name, number or Apple ID.
+    static var deviceID: String {
+        if let id = settings.string(forKey: "deviceID") { return id }
+        let id = UUID().uuidString
+        settings.set(id, forKey: "deviceID")
+        return id
+    }
+
+    /// Whether checks are saved on the server to improve the keyboard.
+    /// The onboarding switch will set "shareChecks". Until it exists: on for
+    /// builds from Xcode (Debug, i.e. Jacob's own phone), off for TestFlight
+    /// and App Store builds (Release), so testers are never saved without
+    /// saying yes. The Mac app (a Release build) is turned on by hand with
+    /// `defaults write group.com.jacobdecker.AccuracyKeyboard shareChecks -bool true`.
+    static var shareChecks: Bool {
+        if settings.object(forKey: "shareChecks") != nil { return settings.bool(forKey: "shareChecks") }
+        #if DEBUG
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    /// The server's ID for the last saved check (only when sharing is on),
+    /// so Replace / Undo / Use native can be recorded for it.
+    static var lastCheckID: String?
+
+    /// Replace and Use native both put text in the message box; this tells
+    /// them apart and reports which one it was.
+    static func reportReplace(with text: String, result: CheckResult) {
+        let usedNative = text == result.nativeVersion && text != result.corrected
+        reportAction(usedNative ? "native" : "replace")
+    }
+
+    /// Tell the server what the user did with the last check: "replace",
+    /// "undo" or "native". Runs in the background; if it fails, nothing
+    /// changes for the user.
+    static func reportAction(_ action: String) {
+        guard let id = lastCheckID else { return }
+        var request = URLRequest(url: URL(string: Secrets.serverURL + "/action")!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        request.setValue(Secrets.appToken, forHTTPHeaderField: "x-app-token")
+        request.setValue(deviceID, forHTTPHeaderField: "x-device-id")
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["checkId": id, "action": action])
+        Task { _ = try? await URLSession.shared.data(for: request) }
+    }
+
     enum CheckError: LocalizedError {
         case noFullAccess
         case http(Int, String)
@@ -23,7 +78,9 @@ enum ClaudeClient {
             switch self {
             case .noFullAccess:
                 return "Turn on Allow Full Access: Settings › General › Keyboard › Keyboards › AccuracyKeyboard."
-            case .http(let code, let body):
+            case .http(429, let body) where body.contains("daily_limit"):
+            return "That's today's limit of checks. It resets tomorrow."
+        case .http(let code, let body):
                 return "API error \(code): \(body.prefix(200))"
             case .unexpected(let why):
                 return why
@@ -336,6 +393,8 @@ enum ClaudeClient {
         request.httpMethod = "POST"
         request.timeoutInterval = 30
         request.setValue(Secrets.appToken, forHTTPHeaderField: "x-app-token")
+        request.setValue(deviceID, forHTTPHeaderField: "x-device-id")
+        if shareChecks { request.setValue("1", forHTTPHeaderField: "x-share") }
         request.setValue("application/json", forHTTPHeaderField: "content-type")
 
         let body: [String: Any] = [
@@ -352,6 +411,9 @@ enum ClaudeClient {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
             throw CheckError.http(status, String(decoding: data, as: UTF8.self))
+        }
+        if task == "check" {
+            lastCheckID = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "x-check-id")
         }
 
         // The reply's `content` is a list of blocks. The JSON answer is in

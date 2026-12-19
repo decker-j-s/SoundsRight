@@ -9,6 +9,7 @@ reads sources and adds them to that file.
     python3 data.py import ~/Library/Application\\ Support/AccuracyKeyboard/journal.json
     python3 data.py import ../native-check-sheet.xlsx                # the texts, no answers
     python3 data.py import ../answers/请帮我看看中文短信_阿姨.xlsx --by 阿姨   # a native's answers
+    python3 data.py inbox                       # checks saved on the server (sharing on)
     python3 data.py stats
     python3 data.py show 很满足
 
@@ -132,7 +133,8 @@ class Dataset:
 
     def add_judgment(self, r, judgment):
         """Adds it unless the same person already gave this same answer."""
-        key = lambda j: (j.get("by"), j.get("verdict"), j.get("corrected"), j.get("date"))
+        # "or None": an empty answer and a missing one count as the same.
+        key = lambda j: (j.get("by"), j.get("verdict"), j.get("corrected") or None, j.get("date"))
         if any(key(j) == key(judgment) for j in r["judgments"]):
             return
         r["judgments"].append({k: v for k, v in judgment.items() if v not in (None, [], "")})
@@ -209,6 +211,45 @@ def import_sheet(ds, path, by):
                                 "date": date.today().isoformat()})
 
 
+def import_inbox(ds):
+    """Pulls checks from the server's database (the "inbox") with wrangler.
+    Only devices with sharing on are in there. Each becomes a raw Claude
+    judgment, with the model, prompt version and what the user did next."""
+    import subprocess
+    result = subprocess.run(
+        ["npx", "wrangler", "d1", "execute", "accuracy-keyboard", "--remote", "--json", "--command",
+         "SELECT id, created, device, model, prompt_version, user, answer, action FROM checks "
+         "WHERE task = 'check' AND answer IS NOT NULL ORDER BY created"],
+        cwd=HERE / "Server", capture_output=True, text=True)
+    if result.returncode != 0:
+        sys.exit("Couldn't read the inbox:\n" + result.stderr[-800:])
+    rows = json.loads(result.stdout)[0]["results"]
+    skip = skipped()
+    for row in rows:
+        user, tone = row["user"], "casual"
+        if user.startswith("[tone: "):                     # polite/formal checks start with a tone line
+            first, _, user = user.partition("\n")
+            tone = first[len("[tone: "):-1]
+        if user.strip() in skip:
+            continue
+        answer = json.loads(row["answer"])
+        r = ds.get(user, tone=tone, origin="sent")
+        ds.add_source(r, f"inbox:{row['id'][:8]}")
+        if row["action"] and not r["user_action"]:
+            r["user_action"] = row["action"]
+        ds.add_judgment(r, {"by": "claude", "quality": "raw", "verdict": answer.get("verdict"),
+                            "corrected": answer.get("corrected"), "changes": answer.get("changes"),
+                            "model": row["model"], "prompt_version": row["prompt_version"],
+                            "user_action": row["action"], "date": row["created"]})
+        # Replace means the learner accepted the fix: that answer becomes silver.
+        if row["action"] in ("replace", "native"):
+            j = r["judgments"][-1]
+            if j.get("date") == row["created"] and j["quality"] == "raw":
+                j["quality"] = "silver"
+                j["note"] = f"user tapped {'Use native' if row['action'] == 'native' else 'Replace'}"
+    print(f"Read {len(rows)} saved checks from the inbox.")
+
+
 # ---------- reading the data ----------
 
 QUALITY_ORDER = {"gold": 0, "silver": 1, "raw": 2}
@@ -248,7 +289,7 @@ def show(ds, text):
 
 def main():
     args = sys.argv[1:]
-    if not args or args[0] not in ("import", "stats", "show"):
+    if not args or args[0] not in ("import", "inbox", "stats", "show"):
         print(__doc__)
         return
     ds = Dataset()
@@ -261,6 +302,11 @@ def main():
             import_journal(ds, path)
         else:
             import_tests(ds, path)
+        save(ds.records)
+        print(f"Added {ds.added_messages} new messages and {ds.added_judgments} judgments.")
+        stats(ds)
+    elif args[0] == "inbox":
+        import_inbox(ds)
         save(ds.records)
         print(f"Added {ds.added_messages} new messages and {ds.added_judgments} judgments.")
         stats(ds)

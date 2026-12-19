@@ -149,6 +149,9 @@ class KeyboardViewController: UIInputViewController {
     // Replace: swap the whole message for the new text, and remember the
     // original so Undo can bring it back.
     private func replace(with newText: String) {
+        if case .suggestion(let result) = model.state {
+            ClaudeClient.reportReplace(with: newText, result: result)   // for the inbox (if sharing is on)
+        }
         let previous = messageInBox
         swapText(deleting: messageInBox.count, insert: newText)
         insertedCount = newText.count
@@ -157,6 +160,7 @@ class KeyboardViewController: UIInputViewController {
 
     // Undo: delete what Replace typed and put the original message back.
     private func undo(to previous: String) {
+        ClaudeClient.reportAction("undo")
         swapText(deleting: insertedCount, insert: previous)
         messageInBox = previous
         model.state = .idle

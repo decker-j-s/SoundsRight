@@ -163,6 +163,9 @@ final class ResultWindow {
     // Replace: go back to your chat app (your message is still selected),
     // paste the fix over it, then put your clipboard back.
     private func replace(with text: String) {
+        if case .suggestion(let result) = model.state {
+            ClaudeClient.reportReplace(with: text, result: result)   // for the inbox (if sharing is on)
+        }
         let clipboard = NSPasteboard.general
         let saved = clipboard.string(forType: .string)
         clipboard.clearContents()
