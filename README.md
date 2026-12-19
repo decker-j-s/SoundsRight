@@ -47,10 +47,21 @@ Press **⌃⌥C** in any app's message box. A floating window shows the result; 
 ## How it works
 
 ```
-message ──► my server (Cloudflare Worker) ──► Claude API (claude-sonnet-5-5, structured JSON output)
-               adds the prompt + API key            │  { verdict, corrected, changes[{from, to, reason}], native_version }
-                                                     ▼
-                         Swift character diff (original vs corrected) ──► red/green view + pinyin
+message
+   │
+   ▼
+my server (Cloudflare Worker)        adds the prompt + API key
+   │
+   ▼
+Claude API (claude-sonnet-5-5)       answers in structured JSON:
+   │                                 { verdict, corrected,
+   │                                   changes[{from, to, reason}],
+   │                                   native_version }
+   ▼
+Swift character diff                 original vs corrected
+   │
+   ▼
+red/green view + pinyin
 ```
 
 Design decisions I made along the way:
