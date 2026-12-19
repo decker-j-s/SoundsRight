@@ -1,6 +1,6 @@
 # AccuracyKeyboard
 
-**An iPhone keyboard and Mac app that check my Mandarin text messages before I send them.**
+**An iPhone keyboard and Mac app that check my Mandarin text messages before I send them, plus an iPhone app that turns my mistakes into practice.**
 
 I'm learning Mandarin (3rd-year university Chinese plus a summer in Beijing). My texts were usually understandable but often 不太自然 ("not quite natural"), and nobody corrects you mid-conversation. So I built a tool that does: type a message, tap **Check**, and see exactly what a native speaker would change, as tracked changes with pinyin and a short reason, while keeping as many of my own words as possible.
 
@@ -39,13 +39,18 @@ Type with Apple's Chinese keyboard as usual, tap 🌐 to switch to AccuracyKeybo
 ### Mac: Accuracy Checker
 Press **⌃⌥C** in any app's message box. A floating window shows the result; **Return** replaces the message, **Esc** closes. Also available from right-click › Services.
 
+### iPhone app: Journal and Practice
+- **Journal:** every correction is saved on the device and labeled by mistake type, so the app can show what I get wrong most (e.g. *不 vs 没 for past actions*, *time words go before the verb*), the English words I had to look up, and recent fixes. Tap a word for a short explanation with pinyin
+- **Redo your mistakes:** my most common past mistakes come back as blank prompts; I rewrite the message and it's graded (对 / 不太对 / 错) on whether the mistake is fixed and the result sounds natural
+- **Say it naturally:** short English situations built around my weak points ("text your friend that you didn't go to class yesterday"); I answer in Chinese and get graded, plus how a native speaker would often say it
+
 ## How it works
 
 ```
-message ──► Claude API (claude-haiku-5-5, structured JSON output)
-                │  { verdict, corrected, changes[{from, to, reason}], native_version }
-                ▼
-        Swift character diff (original vs corrected) ──► red/green view + pinyin
+message ──► my server (Cloudflare Worker) ──► Claude API (claude-sonnet-5-5, structured JSON output)
+               adds the prompt + API key            │  { verdict, corrected, changes[{from, to, reason}], native_version }
+                                                     ▼
+                         Swift character diff (original vs corrected) ──► red/green view + pinyin
 ```
 
 Design decisions I made along the way:
@@ -54,11 +59,15 @@ Design decisions I made along the way:
 - **Staying quiet beats over-correcting.** The prompt prioritizes leaving natural messages alone, and a guardrail treats "natural" or "corrected == original" as ✓ no matter what else the model returns. It checks for 看不懂 first, so a message the model can't fix is never shown as ✓. My test set tracks *false alarms* (natural messages that got changed) separately from missed mistakes.
 - **Minimal edits at my level.** Corrections keep my words and grammar level; more idiomatic phrasing goes in the separate "native version".
 - **Structured outputs instead of forced tool use**, so the same code works across models.
+- **A server between the apps and Claude.** The apps send only the task and the message; a small Cloudflare Worker (TypeScript) adds the prompt and the API key, so no key ships inside the app, and a prompt change goes live for every device with one deploy, no app update.
+- **The model was chosen by test, not by guess.** I ran Claude Sonnet at low effort head-to-head against Haiku at medium on 50 fresh messages plus the test set: Sonnet got every one right at about 1.7 s per check; Haiku missed 10 of 70 real mistakes and was slower in the worst case.
+- **The answer is checked against itself.** Each change card's `from → to` is applied to the original and compared with the corrected sentence; if they don't match, it asks again once, so the explanation never describes a different fix than the one shown.
+- **Labeling is a separate request.** Tagging mistakes for the journal inside the main check made it slightly more likely to "fix" natural messages, so the check stays tag-free and a second request labels the correction afterwards.
 - **One shared core, two apps.** The Mac app links to the iPhone keyboard's prompt, API client, result model and diff (symlinks), so prompt or model changes apply to both. Only the UI is platform-specific.
 - **Privacy:** the API is only called when I tap Check or press the shortcut, never automatically.
 
 ### Testing the prompt
-`check.py` runs the exact same prompt and JSON schema against a labeled test set (`tests.txt`, each line `message | natural`, `message | fix`, or `message | unclear`, optionally with a tone: `message | fix | polite`) and writes an HTML report with the red/green view. I used it to tune the prompt and to choose the model and effort level (Haiku at medium effort: 44/44 on the test set, about 2 s per natural message).
+`check.py` runs the exact same prompt and JSON schema against a labeled test set (`tests.txt`, each line `message | natural`, `message | fix`, or `message | unclear`, optionally with a tone: `message | fix | polite`) and writes an HTML report with the red/green view. A fix test can also check the fix itself: `| has: 订` (the corrected message must contain it) and `| not: 想念` (must not). I used it to tune the prompt and to choose the model and effort level (now 58/58, about 1.5 s per check). The practice graders have their own test sets (`grade-tests.txt`, `drill-grade-tests.txt`).
 
 ```bash
 python3 check.py --file tests.txt                 # run the test set
@@ -68,42 +77,46 @@ python3 check.py --file tests.txt --model claude-sonnet-5-5
 
 ## Built with
 
-Swift · SwiftUI · iOS custom keyboard extension (`UIInputViewController`) · AppKit (global hotkey, Services, Accessibility) · Swift Package Manager · Claude API · Python
+Swift · SwiftUI · iOS custom keyboard extension (`UIInputViewController`) · App Groups · AppKit (global hotkey, Services, Accessibility) · Swift Package Manager · Claude API · TypeScript · Cloudflare Workers · Python
 
 ## Project layout
 
 | Path | What it is |
 |---|---|
 | `Keyboard/` | iPhone keyboard extension: UI (`CheckView.swift`), controller, and the shared core |
-| `Keyboard/prompt.md` | The system prompt, used by the keyboard, the Mac app and `check.py` |
-| `Keyboard/ClaudeClient.swift` | The API call and JSON schema |
+| `Keyboard/*.md` | The prompts (check, labeling, word explanations, grading, practice), built into the server |
+| `Keyboard/ClaudeClient.swift` | Requests to the server and the JSON schemas |
+| `Keyboard/Journal.swift` | Saves and labels corrections for the journal |
+| `AccuracyKeyboard/` | The iPhone app: Journal and Practice |
+| `Server/` | The Cloudflare Worker between the apps and Claude |
 | `Keyboard/Diff.swift` | Character diff and pinyin |
 | `Mac/` | Accuracy Checker (macOS), built with SwiftPM via `Mac/build.sh` |
-| `check.py`, `tests.txt` | Prompt test harness and labeled test set |
+| `check.py`, `tests.txt` | Prompt test harness and labeled test sets |
 
 ## Running it yourself
 
-You need a Mac with Xcode, an iPhone, and a [Claude API key](https://console.anthropic.com).
+You need a Mac with Xcode, an iPhone, a [Claude API key](https://console.anthropic.com), a free Cloudflare account, and Node.js.
 
-1. `cp Secrets.swift.example Keyboard/Secrets.swift` and paste your API key (the file is gitignored).
-2. **iPhone:** open `AccuracyKeyboard.xcodeproj`, select your team and device, press ▶. Then Settings › General › Keyboard › Keyboards › Add **AccuracyKeyboard** and turn on **Allow Full Access** (needed to reach the API).
-3. **Mac:** `./Mac/build.sh`, then allow **Accuracy Checker** in System Settings › Privacy & Security › Accessibility.
+1. **Server:** in `Server/`, run `npm install`, then `npx wrangler secret put ANTHROPIC_API_KEY` (paste the key at the prompt) and `npx wrangler secret put APP_TOKEN` (any long random password), then `npm run deploy`. It prints the server's address.
+2. `cp Secrets.swift.example Keyboard/Secrets.swift` and fill in that address and the same app token (the file is gitignored).
+3. **iPhone:** open `AccuracyKeyboard.xcodeproj`, select your team and device, press ▶. Then Settings › General › Keyboard › Keyboards › Add **AccuracyKeyboard** and turn on **Allow Full Access** (needed to reach the server).
+4. **Mac:** `./Mac/build.sh`, then allow **Accuracy Checker** in System Settings › Privacy & Security › Accessibility.
 
-The API key is compiled into the app, which is fine for personal use only.
+After editing a prompt, run `npm run deploy` in `Server/` again; the apps don't need rebuilding.
 
 ## What it would take to ship it to other learners
 
-I built this for myself, but most language learners have the same gap: texts that are understandable but not natural, and nobody correcting them mid-conversation. To make it something others could install:
+I built this for myself, but most language learners have the same gap: texts that are understandable but not natural, and nobody correcting them mid-conversation. The API key already lives on a server rather than in the app. What's left:
 
-- **Move the API key to a small backend**, so the app calls my server and users never handle a key
-- **Release on the App Store**: paid developer account, App Review, and a privacy policy (messages are only sent when the user taps Check)
-- **Support other languages**: the prompt is the only Mandarin-specific part; the diff, UI and API client are language-agnostic
-- **Cost is low**: about $0.0002–0.0006 per check with Claude Haiku, so even 30 checks a day is well under $1 per user per month
+- **Usage limits per device** on the server, so no single user can run up the bill
+- **A basic typing layout:** App Review requires a keyboard to let you type, not just check
+- **Onboarding and a privacy policy:** turning on the keyboard and Full Access explained simply, and what is sent (only messages the user taps Check on)
+- **Support other languages:** the prompts are the only Mandarin-specific part; the diff, UI and server are language-agnostic
 
 ## Roadmap
 
-- Type pinyin directly in the keyboard so checks can happen without switching keyboards
-- A journal of my most common mistakes
+- Typing layout inside the keyboard, so checks happen without switching keyboards
+- A texting role-play in Practice, built around my weak topics
 
 ---
 
