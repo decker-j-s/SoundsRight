@@ -8,6 +8,11 @@
 // the jobs listed below — nobody can use this server as a free Claude for
 // anything else. It returns Claude's reply unchanged, so the app reads it
 // exactly like before.
+//
+// It also keeps a small database (D1, see schema.sql):
+// - daily limits per device, so nobody can run up the bill
+// - the "inbox": checks from devices that turned sharing on, with what the
+//   user did next (Replace, Undo, Use native). Nothing is saved otherwise.
 
 import Anthropic from "@anthropic-ai/sdk";
 
@@ -36,10 +41,28 @@ const MODELS = ["claude-sonnet-5-5", "claude-haiku-5-5"];
 const EFFORTS = ["low", "medium", "high"];
 const MAX_TOKENS = 4000;
 
+// Daily limits (per UTC day). A check is the main thing people do; "all"
+// covers everything (checks, labels, word explanations, practice).
+const LIMITS = { check: 150, all: 500 };
+// Safety cap for everyone together, in case the app token ever leaks.
+const EVERYONE_PER_DAY = 5000;
+
+// Which requests go into the inbox (when sharing is on): the ones where the
+// user wrote the text. Labels and word explanations are left out.
+const LOGGED_TASKS = ["check", "grade", "drill-grade"];
+
+// What the user can report doing after a check.
+const ACTIONS = ["replace", "undo", "native"];
+
+// A short fingerprint of each prompt. It changes whenever the prompt text
+// changes, so every saved check says exactly which prompt answered it.
+const PROMPT_VERSIONS: Record<string, string> = {};
+
 // Settings stored in Cloudflare (not in the code). See wrangler.toml.
 interface Env {
   ANTHROPIC_API_KEY: string; // the Claude key, only ever lives on the server
   APP_TOKEN: string;         // a password the apps send, so random visitors get turned away
+  DB: D1Database;            // the database (wrangler.toml)
 }
 
 // What the app sends.
@@ -55,12 +78,18 @@ interface AppRequest {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (request.method !== "POST" || url.pathname !== "/claude") {
+    if (request.method !== "POST" || !["/claude", "/action"].includes(url.pathname)) {
       return reply(404, { error: "Not found" });
     }
     if (request.headers.get("x-app-token") !== env.APP_TOKEN) {
       return reply(401, { error: "Wrong app token" });
     }
+    // The anonymous ID the app made for this phone or Mac (a random UUID).
+    const device = request.headers.get("x-device-id") ?? "";
+    if (!/^[0-9A-Fa-f-]{36}$/.test(device)) {
+      return reply(400, { error: "Missing device ID. Update the app." });
+    }
+    if (url.pathname === "/action") return recordAction(request, env, device);
 
     let body: AppRequest;
     try {
@@ -82,6 +111,13 @@ export default {
     }
     const maxTokens = Math.min(Number(body.maxTokens) || 2000, MAX_TOKENS);
 
+    // Count this request, and stop if the device (or everyone) is over today's limit.
+    const day = new Date().toISOString().slice(0, 10);
+    const counts = await countRequest(env, device, day, body.task === "check");
+    if (counts.check > LIMITS.check || counts.all > LIMITS.all || counts.everyone > EVERYONE_PER_DAY) {
+      return reply(429, { error: "daily_limit" });
+    }
+
     const client = new Anthropic({
       apiKey: env.ANTHROPIC_API_KEY,
       timeout: 25_000, // the app gives up after 30 s, so stop before that
@@ -101,6 +137,7 @@ export default {
       },
     };
 
+    const started = Date.now();
     try {
       // On Sonnet, if Claude's safety filter declines a harmless text (it can
       // happen with jokes like 我想杀这个人), another model answers instead of
@@ -112,7 +149,22 @@ export default {
             fallbacks: "default",
           } as any)
         : await client.messages.create(params as any);
-      return reply(200, message);
+
+      // Save it to the inbox if this device turned sharing on, and send the
+      // app the saved check's ID so it can report Replace / Undo / Use native.
+      const headers: Record<string, string> = {};
+      if (request.headers.get("x-share") === "1" && LOGGED_TASKS.includes(body.task)) {
+        const id = crypto.randomUUID();
+        const answer = (message.content as any[]).find((b) => b.type === "text")?.text ?? null;
+        await env.DB.prepare(
+          `INSERT INTO checks (id, created, device, task, model, prompt_version, effort, user, answer, stop_reason, ms)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).bind(id, new Date().toISOString(), device, body.task, (message as any).model ?? body.model,
+               await promptVersion(body.task), body.effort, body.user, answer,
+               (message as any).stop_reason ?? null, Date.now() - started).run();
+        headers["x-check-id"] = id;
+      }
+      return reply(200, message, headers);
     } catch (error) {
       if (error instanceof Anthropic.APIError) {
         // Pass Claude's error code on (e.g. 429 = too many requests, 529 = overloaded).
@@ -123,9 +175,54 @@ export default {
   },
 };
 
-function reply(status: number, data: unknown): Response {
+// Adds 1 to today's counts and returns the new totals. "INSERT … ON CONFLICT"
+// makes a row the first time and adds 1 after that, in one step.
+async function countRequest(env: Env, device: string, day: string, isCheck: boolean) {
+  const add = (who: string, kind: string) => env.DB.prepare(
+    `INSERT INTO usage (device, day, kind, count) VALUES (?, ?, ?, 1)
+     ON CONFLICT (device, day, kind) DO UPDATE SET count = count + 1
+     RETURNING count`
+  ).bind(who, day, kind);
+  const statements = [add(device, "all"), add("*", "all")];
+  if (isCheck) statements.push(add(device, "check"));
+  const results = await env.DB.batch<{ count: number }>(statements);
+  return {
+    all: results[0].results[0].count,
+    everyone: results[1].results[0].count,
+    check: isCheck ? results[2].results[0].count : 0,
+  };
+}
+
+// POST /action {checkId, action}: the user tapped Replace, Undo or Use native
+// after a saved check. Only the device that made the check can update it.
+async function recordAction(request: Request, env: Env, device: string): Promise<Response> {
+  let body: { checkId?: string; action?: string };
+  try {
+    body = await request.json();
+  } catch {
+    return reply(400, { error: "The request wasn't valid JSON" });
+  }
+  if (!body.checkId || !ACTIONS.includes(body.action ?? "")) {
+    return reply(400, { error: "Unknown action" });
+  }
+  await env.DB.prepare(
+    "UPDATE checks SET action = ?, action_at = ? WHERE id = ? AND device = ?"
+  ).bind(body.action, new Date().toISOString(), body.checkId, device).run();
+  return reply(200, { ok: true });
+}
+
+async function promptVersion(task: string): Promise<string> {
+  if (!PROMPT_VERSIONS[task]) {
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(PROMPTS[task]));
+    PROMPT_VERSIONS[task] = [...new Uint8Array(hash)].slice(0, 6)
+      .map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  return PROMPT_VERSIONS[task];
+}
+
+function reply(status: number, data: unknown, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...headers },
   });
 }

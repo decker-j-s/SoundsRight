@@ -18,3 +18,12 @@ fallthrough = true
 # per-version preview addresses).
 workers_dev = true
 preview_urls = false
+
+# The database (Cloudflare D1, SQLite). Tables are in schema.sql.
+# - usage:  how many requests each device made each day (for the daily limits)
+# - checks: the "inbox": checks from people who turned sharing on
+# The id is not a secret: only someone logged in to this Cloudflare account can use it.
+[[d1_databases]]
+binding = "DB"
+database_name = "accuracy-keyboard"
+database_id = "9d448994-6c10-4440-a7c4-8f4cc42cdbd7"
