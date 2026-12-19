@@ -30,3 +30,11 @@ CREATE TABLE IF NOT EXISTS checks (
   action_at      TEXT
 );
 CREATE INDEX IF NOT EXISTS checks_created ON checks (created);
+
+-- "Delete my data" requests. The server deletes the device's checks right
+-- away; this list tells data.py to remove them from the library on the Mac
+-- too (next `python3 data.py inbox`). Only the anonymous ID and the time.
+CREATE TABLE IF NOT EXISTS deletions (
+  device TEXT NOT NULL,
+  at     TEXT NOT NULL
+);

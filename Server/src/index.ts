@@ -25,6 +25,7 @@ import wordPrompt from "../../Keyboard/word-prompt.md";
 import gradePrompt from "../../Keyboard/grade-prompt.md";
 import drillPrompt from "../../Keyboard/drill-prompt.md";
 import drillGradePrompt from "../../Keyboard/drill-grade-prompt.md";
+import privacyPage from "./privacy.html";
 
 const PROMPTS: Record<string, string> = {
   check: checkPrompt,
@@ -78,7 +79,11 @@ interface AppRequest {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (request.method !== "POST" || !["/claude", "/action"].includes(url.pathname)) {
+    // The privacy policy: a public page, no token needed (Apple links to it).
+    if (request.method === "GET" && url.pathname === "/privacy") {
+      return new Response(privacyPage, { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
+    if (request.method !== "POST" || !["/claude", "/action", "/delete"].includes(url.pathname)) {
       return reply(404, { error: "Not found" });
     }
     if (request.headers.get("x-app-token") !== env.APP_TOKEN) {
@@ -90,6 +95,7 @@ export default {
       return reply(400, { error: "Missing device ID. Update the app." });
     }
     if (url.pathname === "/action") return recordAction(request, env, device);
+    if (url.pathname === "/delete") return deleteDevice(env, device);
 
     let body: AppRequest;
     try {
@@ -208,6 +214,17 @@ async function recordAction(request: Request, env: Env, device: string): Promise
   await env.DB.prepare(
     "UPDATE checks SET action = ?, action_at = ? WHERE id = ? AND device = ?"
   ).bind(body.action, new Date().toISOString(), body.checkId, device).run();
+  return reply(200, { ok: true });
+}
+
+// POST /delete: "Delete my data" in the app's settings. Removes every saved
+// check from this device, and notes the request so data.py removes them from
+// the library on the Mac too. (Usage counts are only numbers, kept for the limits.)
+async function deleteDevice(env: Env, device: string): Promise<Response> {
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM checks WHERE device = ?").bind(device),
+    env.DB.prepare("INSERT INTO deletions (device, at) VALUES (?, ?)").bind(device, new Date().toISOString()),
+  ]);
   return reply(200, { ok: true });
 }
 

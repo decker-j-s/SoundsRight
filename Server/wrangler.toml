@@ -11,7 +11,7 @@ compatibility_flags = ["nodejs_compat"]
 # server always uses the same prompts as check.py.
 [[rules]]
 type = "Text"
-globs = ["**/*.md"]
+globs = ["**/*.md", "**/*.html"]
 fallthrough = true
 
 # Serve at https://accuracy-keyboard.accuracykb.workers.dev only (no extra
@@ -27,3 +27,9 @@ preview_urls = false
 binding = "DB"
 database_name = "accuracy-keyboard"
 database_id = "9d448994-6c10-4440-a7c4-8f4cc42cdbd7"
+
+# No saved request logs (they can include IP addresses, and the privacy policy
+# says we don't store those). `npx wrangler tail` still shows live requests
+# while it's running; nothing is kept.
+[observability]
+enabled = false

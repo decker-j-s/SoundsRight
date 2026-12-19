@@ -3,3 +3,8 @@ declare module "*.md" {
   const text: string;
   export default text;
 }
+
+declare module "*.html" {
+  const content: string;
+  export default content;
+}
