@@ -93,7 +93,7 @@ enum ClaudeClient {
         var errorDescription: String? {
             switch self {
             case .noFullAccess:
-                return "Turn on Allow Full Access: Settings › General › Keyboard › Keyboards › AccuracyKeyboard."
+                return "Turn on Allow Full Access: Settings › General › Keyboard › Keyboards › SoundsRight."
             case .http(429, let body) where body.contains("daily_limit"):
             return "That's today's limit of checks. It resets tomorrow."
         case .http(let code, let body):

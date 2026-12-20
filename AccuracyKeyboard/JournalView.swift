@@ -79,7 +79,7 @@ struct JournalView: View {
                 .foregroundStyle(.secondary)
             Text("No corrections yet")
                 .font(.headline)
-            Text("Use the AccuracyKeyboard while you text. Every correction gets saved here, so you can see what you get wrong most.")
+            Text("Use the SoundsRight keyboard while you text. Every correction gets saved here, so you can see what you get wrong most.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

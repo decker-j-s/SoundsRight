@@ -84,14 +84,14 @@ struct OnboardingView: View {
 
     private var addKeyboard: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Add AccuracyKeyboard").font(.title2.weight(.semibold))
+            Text("Add SoundsRight").font(.title2.weight(.semibold))
             Text("It works next to your usual Chinese keyboard.")
                 .foregroundStyle(.secondary)
 
             card {
                 step(1, "Tap **Open Settings**")
                 step(2, "Tap **Keyboards**")
-                step(3, "Turn on **AccuracyKeyboard**")
+                step(3, "Turn on **SoundsRight**")
             }
 
             status(keyboardAdded, done: "Keyboard added", waiting: "This turns green once it's added")
@@ -141,7 +141,7 @@ struct OnboardingView: View {
 
             card {
                 step(1, "Type in your Chinese keyboard as usual")
-                step(2, "Tap \(Image(systemName: "globe")) to switch to AccuracyKeyboard")
+                step(2, "Tap \(Image(systemName: "globe")) to switch to SoundsRight")
                 step(3, "Tap **Check**")
             }
 
