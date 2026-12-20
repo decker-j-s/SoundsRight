@@ -1,4 +1,6 @@
-# AccuracyKeyboard
+# SoundsRight
+
+*(The code, folders and Xcode project still use the earlier working name, AccuracyKeyboard.)*
 
 **An iPhone keyboard and Mac app that check my Mandarin text messages before I send them, plus an iPhone app that turns my mistakes into practice.**
 
@@ -34,7 +36,7 @@ I'm learning Mandarin (3rd-year university Chinese plus a summer in Beijing). My
 - **Listen:** speaker buttons read the sentence aloud with the built-in Mandarin voice
 
 ### iPhone: custom keyboard
-Type with Apple's Chinese keyboard as usual, tap 🌐 to switch to AccuracyKeyboard, tap **Check**. Works inside iMessage, WeChat, or any app with a text field.
+Type with Apple's Chinese keyboard as usual, tap 🌐 to switch to SoundsRight, tap **Check**. Works inside iMessage, WeChat, or any app with a text field.
 
 ### Mac: Accuracy Checker
 Press **⌃⌥C** in any app's message box. A floating window shows the result; **Return** replaces the message, **Esc** closes. Also available from right-click › Services.
@@ -110,7 +112,7 @@ You need a Mac with Xcode, an iPhone, a [Claude API key](https://console.anthrop
 
 1. **Server:** in `Server/`, run `npm install`, then `npx wrangler secret put ANTHROPIC_API_KEY` (paste the key at the prompt) and `npx wrangler secret put APP_TOKEN` (any long random password), then `npm run deploy`. It prints the server's address.
 2. `cp Secrets.swift.example Keyboard/Secrets.swift` and fill in that address and the same app token (the file is gitignored).
-3. **iPhone:** open `AccuracyKeyboard.xcodeproj`, select your team and device, press ▶. Then Settings › General › Keyboard › Keyboards › Add **AccuracyKeyboard** and turn on **Allow Full Access** (needed to reach the server).
+3. **iPhone:** open `AccuracyKeyboard.xcodeproj`, select your team and device, press ▶. Then Settings › General › Keyboard › Keyboards › Add **SoundsRight** and turn on **Allow Full Access** (needed to reach the server).
 4. **Mac:** `./Mac/build.sh`, then allow **Accuracy Checker** in System Settings › Privacy & Security › Accessibility.
 
 After editing a prompt, run `npm run deploy` in `Server/` again; the apps don't need rebuilding.
