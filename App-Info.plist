@@ -9,5 +9,9 @@
 		<key>UIColorName</key>
 		<string>LaunchBlue</string>
 	</dict>
+	<!-- Answers Apple's encryption question for every upload: the app only uses
+	     standard HTTPS, which is exempt. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>
