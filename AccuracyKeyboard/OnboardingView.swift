@@ -16,7 +16,7 @@ struct OnboardingView: View {
     @State private var page = 0
     @State private var keyboardAdded = KeyboardStatus.isAdded
     @State private var fullAccess = KeyboardStatus.hasFullAccess
-    @State private var share = false           // off by default, always
+    @State private var share = KeyboardStatus.savedSharing   // off for new people; "Show setup again" keeps their choice
     @State private var tryText = "我昨天不去学校"
     @Environment(\.scenePhase) private var scenePhase
 
@@ -261,6 +261,12 @@ enum KeyboardStatus {
     /// (KeyboardViewController.viewDidLoad). Apps can't check Full Access directly.
     static var hasFullAccess: Bool {
         shared?.bool(forKey: "keyboardFullAccess") ?? false
+    }
+
+    /// What they chose before, or off if they've never chosen. (Not
+    /// ClaudeClient.shareChecks: that's on by default in Xcode builds.)
+    static var savedSharing: Bool {
+        shared?.bool(forKey: "shareChecks") ?? false
     }
 
     /// The onboarding switch. ClaudeClient.shareChecks reads the same key.
