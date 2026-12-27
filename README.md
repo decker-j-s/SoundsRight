@@ -90,7 +90,7 @@ python3 check.py --file tests.txt --model claude-sonnet-5-5
 
 ## Built with
 
-Swift · SwiftUI · iOS custom keyboard extension (`UIInputViewController`) · App Groups · AppKit (global hotkey, Services, Accessibility) · Swift Package Manager · Claude API · TypeScript · Cloudflare Workers · Python
+Swift · SwiftUI · iOS custom keyboard extension (`UIInputViewController`) · App Groups · AppKit (global hotkey, Services, Accessibility) · Swift Package Manager · Claude API · TypeScript · Cloudflare Workers · Cloudflare D1 · Python
 
 ## Project layout
 
@@ -102,6 +102,7 @@ Swift · SwiftUI · iOS custom keyboard extension (`UIInputViewController`) · A
 | `Keyboard/Journal.swift` | Saves and labels corrections for the journal |
 | `AccuracyKeyboard/` | The iPhone app: Journal and Practice |
 | `Server/` | The Cloudflare Worker between the apps and Claude |
+| `docs/API.md` | How to call the server: endpoints, limits, errors and an example |
 | `Keyboard/Diff.swift` | Character diff and pinyin |
 | `Mac/` | Accuracy Checker (macOS), built with SwiftPM via `Mac/build.sh` |
 | `check.py`, `tests.txt` | Prompt test harness and labeled test sets |
@@ -110,7 +111,12 @@ Swift · SwiftUI · iOS custom keyboard extension (`UIInputViewController`) · A
 
 You need a Mac with Xcode, an iPhone, a [Claude API key](https://console.anthropic.com), a free Cloudflare account, and Node.js.
 
-1. **Server:** in `Server/`, run `npm install`, then `npx wrangler secret put ANTHROPIC_API_KEY` (paste the key at the prompt) and `npx wrangler secret put APP_TOKEN` (any long random password), then `npm run deploy`. It prints the server's address.
+1. **Server:** in `Server/`:
+   1. Run `npm install`.
+   2. Run `npx wrangler d1 create accuracy-keyboard` to make your own database, and replace the `database_id` in `wrangler.toml` with the ID it prints.
+   3. Run `npx wrangler d1 execute accuracy-keyboard --remote --file schema.sql` to create the tables.
+   4. Run `npx wrangler secret put ANTHROPIC_API_KEY` (paste the key at the prompt) and `npx wrangler secret put APP_TOKEN` (any long random password).
+   5. Run `npm run deploy`. It prints the server's address.
 2. `cp Secrets.swift.example Keyboard/Secrets.swift` and fill in that address and the same app token (the file is gitignored).
 3. **iPhone:** open `AccuracyKeyboard.xcodeproj`, select your team and device, press ▶. Then Settings › General › Keyboard › Keyboards › Add **SoundsRight** and turn on **Allow Full Access** (needed to reach the server).
 4. **Mac:** `./Mac/build.sh`, then allow **Accuracy Checker** in System Settings › Privacy & Security › Accessibility.
@@ -119,12 +125,20 @@ After editing a prompt, run `npm run deploy` in `Server/` again; the apps don't 
 
 ## What it would take to ship it to other learners
 
-I built this for myself, but most language learners have the same gap: texts that are understandable but not natural, and nobody correcting them mid-conversation. The API key already lives on a server rather than in the app. What's left:
+I built this for myself, but most language learners have the same gap: texts that are understandable but not natural, and nobody correcting them mid-conversation.
 
-- **Usage limits per device** on the server, so no single user can run up the bill
+**Done:**
+
+- **Daily limits** per device and overall on the server, so no single user can run up the bill
+- **Onboarding** that explains the keyboard and Full Access in plain words
+- **Privacy:** a public privacy policy, sharing that's off unless you turn it on, and a "Delete my data" button
+- **TestFlight:** the app installs and updates through Apple's beta testing, with only me testing so far
+
+**Left:**
+
 - **A basic typing layout:** App Review requires a keyboard to let you type, not just check
-- **Onboarding and a privacy policy:** turning on the keyboard and Full Access explained simply, and what is sent (only messages the user taps Check on)
-- **Support other languages:** the prompts are the only Mandarin-specific part; the diff, UI and server are language-agnostic
+- **App Attest,** so the server only accepts requests from the real app
+- **Other languages:** the prompts and a few small text rules are Mandarin-specific; most of the diff, UI and server isn't
 
 ## Roadmap
 
