@@ -97,30 +97,30 @@ export default {
     if (url.pathname === "/action") return recordAction(request, env, device);
     if (url.pathname === "/delete") return deleteDevice(env, device);
 
-    let body: AppRequest;
-    try {
-      body = await request.json();
-    } catch {
-      return reply(400, { error: "The request wasn't valid JSON" });
-    }
+    const body = await readObject<AppRequest>(request);
+    if (!body) return reply(400, { error: "The request wasn't valid JSON" });
 
     // Check every field before spending money on a Claude call.
-    const system = PROMPTS[body.task];
+    // (hasOwn: only names we listed, not ones built into JavaScript like "constructor".)
+    const system = Object.hasOwn(PROMPTS, body.task) ? PROMPTS[body.task] : undefined;
     if (!system) return reply(400, { error: `Unknown task: ${body.task}` });
     if (!MODELS.includes(body.model)) return reply(400, { error: `Model not allowed: ${body.model}` });
     if (!EFFORTS.includes(body.effort)) return reply(400, { error: `Effort not allowed: ${body.effort}` });
     if (typeof body.user !== "string" || body.user.length === 0 || body.user.length > 5000) {
       return reply(400, { error: "Message missing or too long" });
     }
-    if (typeof body.schema !== "object" || body.schema === null) {
+    if (typeof body.schema !== "object" || body.schema === null || Array.isArray(body.schema)) {
       return reply(400, { error: "Missing schema" });
     }
-    const maxTokens = Math.min(Number(body.maxTokens) || 2000, MAX_TOKENS);
+    const wanted = body.maxTokens ?? 2000;
+    if (!Number.isInteger(wanted) || wanted < 1) {
+      return reply(400, { error: "maxTokens must be a positive whole number" });
+    }
+    const maxTokens = Math.min(wanted, MAX_TOKENS);
 
     // Count this request, and stop if the device (or everyone) is over today's limit.
     const day = new Date().toISOString().slice(0, 10);
-    const counts = await countRequest(env, device, day, body.task === "check");
-    if (counts.check > LIMITS.check || counts.all > LIMITS.all || counts.everyone > EVERYONE_PER_DAY) {
+    if (!(await withinLimits(env, device, day, body.task === "check"))) {
       return reply(429, { error: "daily_limit" });
     }
 
@@ -144,76 +144,96 @@ export default {
     };
 
     const started = Date.now();
+    // One time limit for the whole call, retry included (the app gives up after 30 s).
+    const options = { signal: AbortSignal.timeout(28_000) };
+    let message: any;
     try {
       // On Sonnet, if Claude's safety filter declines a harmless text (it can
       // happen with jokes like 我想杀这个人), another model answers instead of
       // showing an error. Haiku has no such backup, so it's a plain request.
-      const message = body.model === "claude-sonnet-5-5"
+      message = body.model === "claude-sonnet-5-5"
         ? await client.beta.messages.create({
             ...params,
             betas: ["server-side-fallback-2026-07-01"],
             fallbacks: "default",
-          } as any)
-        : await client.messages.create(params as any);
-
-      // Save it to the inbox if this device turned sharing on, and send the
-      // app the saved check's ID so it can report Replace / Undo / Use native.
-      const headers: Record<string, string> = {};
-      if (request.headers.get("x-share") === "1" && LOGGED_TASKS.includes(body.task)) {
-        const id = crypto.randomUUID();
-        const answer = (message.content as any[]).find((b) => b.type === "text")?.text ?? null;
-        await env.DB.prepare(
-          `INSERT INTO checks (id, created, device, task, model, prompt_version, effort, user, answer, stop_reason, ms)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        ).bind(id, new Date().toISOString(), device, body.task, (message as any).model ?? body.model,
-               await promptVersion(body.task), body.effort, body.user, answer,
-               (message as any).stop_reason ?? null, Date.now() - started).run();
-        headers["x-check-id"] = id;
-      }
-      return reply(200, message, headers);
+          } as any, options)
+        : await client.messages.create(params as any, options);
     } catch (error) {
       if (error instanceof Anthropic.APIError) {
+        // Claude refused OUR key. Not a 401, which would mean the app's token is wrong.
+        if (error.status === 401) return reply(502, { error: "The server's Claude key was rejected" });
         // Pass Claude's error code on (e.g. 429 = too many requests, 529 = overloaded).
         return reply(error.status ?? 502, { error: error.message });
       }
       return reply(502, { error: "Couldn't reach Claude" });
     }
+
+    // Save it to the inbox if this device turned sharing on, and send the
+    // app the saved check's ID so it can report Replace / Undo / Use native.
+    // If saving fails, the user still gets their answer, just without an ID.
+    const headers: Record<string, string> = {};
+    if (request.headers.get("x-share") === "1" && LOGGED_TASKS.includes(body.task)) {
+      const id = crypto.randomUUID();
+      const answer = (message.content as any[]).find((b) => b.type === "text")?.text ?? null;
+      try {
+        await env.DB.prepare(
+          `INSERT INTO checks (id, created, device, task, model, prompt_version, effort, user, answer, stop_reason, ms)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).bind(id, new Date().toISOString(), device, body.task, message.model ?? body.model,
+               await promptVersion(body.task), body.effort, body.user, answer,
+               message.stop_reason ?? null, Date.now() - started).run();
+        headers["x-check-id"] = id;
+      } catch {
+        console.error("Couldn't save a shared check"); // shows in `npx wrangler tail`
+      }
+    }
+    return reply(200, message, headers);
   },
 };
 
-// Adds 1 to today's counts and returns the new totals. "INSERT … ON CONFLICT"
-// makes a row the first time and adds 1 after that, in one step.
-async function countRequest(env: Env, device: string, day: string, isCheck: boolean) {
+// Reads the request's JSON. Returns null if it isn't a JSON object.
+async function readObject<T>(request: Request): Promise<T | null> {
+  try {
+    const body = await request.json();
+    return typeof body === "object" && body !== null ? (body as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Counts this request and says whether it's within today's limits.
+// "INSERT … ON CONFLICT" makes a row the first time and adds 1 after that,
+// in one step. The device's own limits come first: a request refused there
+// never touches the shared count, so one device can't use up everyone's limit.
+async function withinLimits(env: Env, device: string, day: string, isCheck: boolean): Promise<boolean> {
   const add = (who: string, kind: string) => env.DB.prepare(
     `INSERT INTO usage (device, day, kind, count) VALUES (?, ?, ?, 1)
      ON CONFLICT (device, day, kind) DO UPDATE SET count = count + 1
      RETURNING count`
   ).bind(who, day, kind);
-  const statements = [add(device, "all"), add("*", "all")];
+
+  const statements = [add(device, "all")];
   if (isCheck) statements.push(add(device, "check"));
-  const results = await env.DB.batch<{ count: number }>(statements);
-  return {
-    all: results[0].results[0].count,
-    everyone: results[1].results[0].count,
-    check: isCheck ? results[2].results[0].count : 0,
-  };
+  const [all, check] = await env.DB.batch<{ count: number }>(statements);
+  if (all.results[0].count > LIMITS.all) return false;
+  if (check && check.results[0].count > LIMITS.check) return false;
+
+  const everyone = await add("*", "all").first<number>("count");
+  return (everyone ?? 0) <= EVERYONE_PER_DAY;
 }
 
 // POST /action {checkId, action}: the user tapped Replace, Undo or Use native
 // after a saved check. Only the device that made the check can update it.
 async function recordAction(request: Request, env: Env, device: string): Promise<Response> {
-  let body: { checkId?: string; action?: string };
-  try {
-    body = await request.json();
-  } catch {
-    return reply(400, { error: "The request wasn't valid JSON" });
-  }
-  if (!body.checkId || !ACTIONS.includes(body.action ?? "")) {
+  const body = await readObject<{ checkId?: string; action?: string }>(request);
+  if (!body) return reply(400, { error: "The request wasn't valid JSON" });
+  if (typeof body.checkId !== "string" || !body.checkId || !ACTIONS.includes(body.action ?? "")) {
     return reply(400, { error: "Unknown action" });
   }
-  await env.DB.prepare(
+  const result = await env.DB.prepare(
     "UPDATE checks SET action = ?, action_at = ? WHERE id = ? AND device = ?"
   ).bind(body.action, new Date().toISOString(), body.checkId, device).run();
+  if (result.meta.changes === 0) return reply(404, { error: "Check not found" });
   return reply(200, { ok: true });
 }
 
