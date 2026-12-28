@@ -12,7 +12,8 @@
 // It also keeps a small database (D1, see schema.sql):
 // - daily limits per device, so nobody can run up the bill
 // - the "inbox": checks from devices that turned sharing on, with what the
-//   user did next (Replace, Undo, Use native). Nothing is saved otherwise.
+//   user did next (Replace, Undo, Use native) and whether they tapped 👎.
+//   Nothing is saved otherwise.
 
 import Anthropic from "@anthropic-ai/sdk";
 
@@ -55,6 +56,10 @@ const LOGGED_TASKS = ["check", "grade", "drill-grade"];
 // What the user can report doing after a check.
 const ACTIONS = ["replace", "undo", "native"];
 
+// What a 👎 can say. "wrong" = tapped 👎 without picking a reason;
+// "missed" = 👎 on a ✓ (the keyboard said natural, but there's a mistake).
+const FEEDBACK = ["wrong", "already_fine", "wrong_meaning", "still_off", "bad_reason", "missed"];
+
 // A short fingerprint of each prompt. It changes whenever the prompt text
 // changes, so every saved check says exactly which prompt answered it.
 const PROMPT_VERSIONS: Record<string, string> = {};
@@ -83,7 +88,7 @@ export default {
     if (request.method === "GET" && url.pathname === "/privacy") {
       return new Response(privacyPage, { headers: { "content-type": "text/html; charset=utf-8" } });
     }
-    if (request.method !== "POST" || !["/claude", "/action", "/delete"].includes(url.pathname)) {
+    if (request.method !== "POST" || !["/claude", "/action", "/feedback", "/delete"].includes(url.pathname)) {
       return reply(404, { error: "Not found" });
     }
     if (request.headers.get("x-app-token") !== env.APP_TOKEN) {
@@ -95,6 +100,7 @@ export default {
       return reply(400, { error: "Missing device ID. Update the app." });
     }
     if (url.pathname === "/action") return recordAction(request, env, device);
+    if (url.pathname === "/feedback") return recordFeedback(request, env, device);
     if (url.pathname === "/delete") return deleteDevice(env, device);
 
     const body = await readObject<AppRequest>(request);
@@ -233,6 +239,24 @@ async function recordAction(request: Request, env: Env, device: string): Promise
   const result = await env.DB.prepare(
     "UPDATE checks SET action = ?, action_at = ? WHERE id = ? AND device = ?"
   ).bind(body.action, new Date().toISOString(), body.checkId, device).run();
+  if (result.meta.changes === 0) return reply(404, { error: "Check not found" });
+  return reply(200, { ok: true });
+}
+
+// POST /feedback {checkId, feedback}: the user tapped 👎 on a saved check, or
+// picked a reason. null takes it back. Kept apart from `action`, so tapping
+// Replace after a 👎 doesn't erase it.
+async function recordFeedback(request: Request, env: Env, device: string): Promise<Response> {
+  const body = await readObject<{ checkId?: string; feedback?: string | null }>(request);
+  if (!body) return reply(400, { error: "The request wasn't valid JSON" });
+  const feedback = body.feedback;
+  if (typeof body.checkId !== "string" || !body.checkId
+      || feedback === undefined || (feedback !== null && !FEEDBACK.includes(feedback))) {
+    return reply(400, { error: "Unknown feedback" });
+  }
+  const result = await env.DB.prepare(
+    "UPDATE checks SET feedback = ?, feedback_at = ? WHERE id = ? AND device = ?"
+  ).bind(feedback, feedback === null ? null : new Date().toISOString(), body.checkId, device).run();
   if (result.meta.changes === 0) return reply(404, { error: "Check not found" });
   return reply(200, { ok: true });
 }

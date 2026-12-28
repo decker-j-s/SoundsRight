@@ -6,6 +6,7 @@ The server is a small Cloudflare Worker ([`Server/src/index.ts`](../Server/src/i
 |---|---|
 | [`POST /claude`](#post-claude) | Run a task: check a message, label a correction, explain a word, write or grade practice |
 | [`POST /action`](#post-action) | Report what the user did with a saved check |
+| [`POST /feedback`](#post-feedback) | Report that the user marked a saved check as wrong |
 | [`POST /delete`](#post-delete) | Delete everything saved from a device |
 | [`GET /privacy`](#get-privacy) | The privacy policy, as a web page |
 
@@ -146,6 +147,21 @@ Records what the user did after a saved request. It only works with an `x-check-
 
 Response: `200` with `{"ok":true}`. Only the latest action is kept, so `undo` after `replace` overwrites it.
 
+## `POST /feedback`
+
+Records that the user thinks a saved answer is wrong (the 👎 button). It's stored apart from `/action`, so neither one overwrites the other.
+
+| Field | Type | Allowed values |
+|---|---|---|
+| `checkId` | string | The `x-check-id` from `/claude` |
+| `feedback` | string or null | `wrong` (no reason given), `already_fine` (the message didn't need a fix), `wrong_meaning` (the fix changes the meaning), `still_off` (the fix isn't right either), `bad_reason` (the explanation is wrong or confusing), `missed` (it said natural but there's a mistake), or `null` to take it back |
+
+```json
+{ "checkId": "3f0c8e52-6d0b-4b53-9a53-0f6f1f1f2a10", "feedback": "already_fine" }
+```
+
+Response: `200` with `{"ok":true}`. Only the latest feedback is kept.
+
 ## `POST /delete`
 
 Deletes every saved request from the device in `x-device-id`, right away. It takes no body.
@@ -178,7 +194,7 @@ Over any limit, the server returns `429` with `{"error":"daily_limit"}`. There's
 
 - **Counted:** every `/claude` request that passes the field checks, even if Claude then fails.
 - **Refused requests:** one refused for a device's own limit still counts toward that device's 500, but not toward the shared 5,000.
-- **Not counted:** requests rejected by the token, device ID or field checks, and calls to `/action` and `/delete`.
+- **Not counted:** requests rejected by the token, device ID or field checks, and calls to `/action`, `/feedback` and `/delete`.
 
 Once a device has used its 150 checks, its other tasks still work until it reaches 500. Stop sending checks at that point, because refused ones use up the 500.
 
@@ -197,10 +213,11 @@ Errors are JSON: `{"error": "…"}`. The one exception is an unexpected crash, w
 | 400 | `Missing schema` | `schema` is missing or isn't an object | Send a schema |
 | 400 | `maxTokens must be a positive whole number` | `maxTokens` is zero, negative, a fraction or not a number | Fix it, or leave it out |
 | 400 | `Unknown action` | `/action` has no `checkId`, or `action` isn't on the list | Fix the field |
+| 400 | `Unknown feedback` | `/feedback` has no `checkId`, or `feedback` is missing or isn't on the list | Fix the field |
 | 400 | `400 …` | Claude rejected the request, usually because of an invalid `schema` | Read the message and fix the request |
 | 401 | `Wrong app token` | `x-app-token` is missing or wrong | Check the token |
 | 404 | `Not found` | Wrong path or method. A trailing slash counts as a wrong path. | Check the URL |
-| 404 | `Check not found` | `/action` got a `checkId` that doesn't exist, was deleted, or belongs to another device | Check the ID and `x-device-id` |
+| 404 | `Check not found` | `/action` or `/feedback` got a `checkId` that doesn't exist, was deleted, or belongs to another device | Check the ID and `x-device-id` |
 | 429 | `daily_limit` | Over a [daily limit](#rate-limits) | Wait until 00:00 UTC |
 | 502 | A connection or timeout message, such as `Request timed out.` (wording varies) | The server couldn't reach Claude, or Claude took longer than 28 seconds | Try again |
 | 502 | `Couldn't reach Claude` | Something else failed during the call | Try again |
@@ -227,6 +244,7 @@ With `x-share: 1`, it saves successful `check`, `grade` and `drill-grade` reques
 | **Claude's answer** | The text of the reply, and its `stop_reason` |
 | Duration | How long the Claude call took, in milliseconds |
 | Action | The latest `/action`, and when it happened |
+| Feedback | The latest `/feedback`, and when it happened |
 
 Names, account details and IP addresses aren't saved, and Cloudflare's request logs are turned off. The text itself is saved as is, so anything personal in the message is saved too. **Only send `x-share: 1` if the user has agreed to it.**
 

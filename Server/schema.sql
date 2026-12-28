@@ -1,6 +1,7 @@
 -- The server's database. Apply with:
 --   npx wrangler d1 execute accuracy-keyboard --remote --file schema.sql
--- Safe to run again: it only creates what's missing.
+-- Safe to run again: it only creates what's missing. It doesn't add columns to
+-- a table that already exists; those changes are in migrations/.
 
 -- Daily limits: one row per device, per day (UTC), per kind of request.
 -- kind is "check" or "all"; device "*" is everyone together (the safety cap).
@@ -27,7 +28,9 @@ CREATE TABLE IF NOT EXISTS checks (
   stop_reason    TEXT,
   ms             INTEGER,           -- how long Claude took
   action         TEXT,              -- what the user did next: replace / undo / native
-  action_at      TEXT
+  action_at      TEXT,
+  feedback       TEXT,              -- 👎: wrong / already_fine / wrong_meaning / still_off / bad_reason / missed
+  feedback_at    TEXT
 );
 CREATE INDEX IF NOT EXISTS checks_created ON checks (created);
 

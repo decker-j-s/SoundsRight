@@ -40,6 +40,8 @@ One record = one message:
         has, not  must / must-not contain (tests.txt)
         changes   Claude's cards [{from, to, reason}]
         model, prompt_version   which model and prompt (Claude answers)
+        feedback  the learner tapped 👎: wrong / already_fine / wrong_meaning /
+                  still_off / bad_reason / missed
         note, date
     user_action  later, from logging: replace / undo / native / ignored
 """
@@ -215,7 +217,7 @@ def import_inbox(ds):
     """Pulls checks from the server's database (the "inbox") with wrangler.
     Only devices with sharing on are in there. Each becomes a raw Claude
     judgment, with the model, prompt version and what the user did next."""
-    rows = query_server("SELECT id, created, device, model, prompt_version, user, answer, action FROM checks "
+    rows = query_server("SELECT id, created, device, model, prompt_version, user, answer, action, feedback FROM checks "
                         "WHERE task = 'check' AND answer IS NOT NULL ORDER BY created")
     skip = skipped()
     for row in rows:
@@ -239,10 +241,25 @@ def import_inbox(ds):
                             "corrected": answer.get("corrected"), "changes": answer.get("changes"),
                             "model": row["model"], "prompt_version": row["prompt_version"],
                             "user_action": row["action"], "date": row["created"]})
+        # The library's copy of this check (just added, or from an earlier import).
+        j = next((j for j in r["judgments"] if j.get("check_id") == row["id"]), None)
+        if not j:
+            continue
+        # 👎: keep the reason (it can arrive after an earlier import, or be taken
+        # back). It's only the learner's opinion, so the verdict stays Claude's,
+        # but an answer they called wrong can't count as accepted.
+        # (Except "bad_reason": there the fix was fine, only its explanation wasn't.)
+        rejected = row["feedback"] not in (None, "bad_reason")
+        if row["feedback"]:
+            j["feedback"] = row["feedback"]
+            if rejected and j["quality"] == "silver":
+                j["quality"] = "raw"
+                j.pop("note", None)
+        else:
+            j.pop("feedback", None)
         # Replace means the learner accepted the fix: that answer becomes silver.
-        if row["action"] in ("replace", "native"):
-            j = r["judgments"][-1]
-            if j.get("date") == row["created"] and j["quality"] == "raw":
+        if row["action"] in ("replace", "native") and not rejected:
+            if j["quality"] == "raw":
                 j["quality"] = "silver"
                 j["note"] = f"user tapped {'Use native' if row['action'] == 'native' else 'Replace'}"
     print(f"Read {len(rows)} saved checks from the inbox.")
@@ -309,6 +326,9 @@ def stats(ds):
     print("  origin:    ", count(lambda r: r["origin"]))
     print("  split:     ", count(lambda r: r["split"]))
     print("  verdict:   ", count(lambda r: best(r)["verdict"] if best(r) else "none"))
+    down = [(r["id"], j["feedback"]) for r in rs for j in r["judgments"] if j.get("feedback")]
+    if down:
+        print(f"  marked wrong by the learner ({len(down)}):", ", ".join(f"{i} {f}" for i, f in down))
     d = [r for r in rs if disagree(r)]
     if d:
         print(f"  natives disagree on {len(d)}:", ", ".join(r["id"] for r in d))
