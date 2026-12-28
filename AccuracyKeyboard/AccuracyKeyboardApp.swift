@@ -17,46 +17,42 @@ struct AccuracyKeyboardApp: App {
 }
 
 /// Opening animation (only when the app starts from closed). It starts on the
-/// same blue as the icon and the launch screen, then acts out what the app does:
-/// 不 gets crossed out in red, 没 bounces in green, and the blue opens up into the app.
+/// same plain background as the launch screen, then acts out what the app does: 不 gets
+/// crossed out in red pen, 没 bounces in green, and it fades into the app.
 struct LaunchContainer: View {
     @State private var step = 0       // 0 = start, 1 = 不 in, 2 = crossed out, 3 = 没 in, 4 = leaving
     @State private var showSplash = true
-
-    private let blue = Color("LaunchBlue")
-    private let pink = Color(red: 0xF7/255, green: 0xC1/255, blue: 0xC1/255)
-    private let red = Color(red: 0xE2/255, green: 0x4B/255, blue: 0x4A/255)
-    private let green = Color(red: 0xC0/255, green: 0xDD/255, blue: 0x97/255)
 
     var body: some View {
         ZStack {
             RootView()
 
             if showSplash {
-                blue
+                Theme.page
                     .ignoresSafeArea()
                     .opacity(step >= 4 ? 0 : 1)
 
                 VStack(spacing: 4) {
                     Text("不")
-                        .foregroundStyle(pink)
+                        .foregroundStyle(Theme.ink)
                         .opacity(step >= 1 ? (step >= 3 ? 0.55 : 1) : 0)
                         .scaleEffect(step >= 1 ? 1 : 0.8)
                         // The red line grows from left to right across 不.
                         .overlay(alignment: .leading) {
                             Capsule()
-                                .fill(red)
+                                .fill(Theme.wrong)
                                 .frame(width: step >= 2 ? 130 : 0, height: 12)
+                                .rotationEffect(.degrees(-5))     // tilted like a pen stroke
                                 .offset(x: -5, y: 2)
                         }
                     Text("没")
-                        .foregroundStyle(green)
+                        .foregroundStyle(Theme.right)
                         .opacity(step >= 3 ? 1 : 0)
                         .scaleEffect(step >= 3 ? 1 : 0.4)
                         .offset(y: step >= 3 ? 0 : 30)
                 }
                 .font(.system(size: 120, weight: .semibold))
-                // Leaving: the characters grow and fade as the blue fades away.
+                // Leaving: the characters grow and fade as the background fades away.
                 .scaleEffect(step >= 4 ? 1.6 : 1)
                 .opacity(step >= 4 ? 0 : 1)
             }
