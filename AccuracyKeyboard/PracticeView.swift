@@ -12,20 +12,30 @@ struct PracticeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Picked from your journal")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Practice")
+                            .font(Theme.heading(.largeTitle))
+                            .accessibilityAddTraits(.isHeader)
+                        Text("Picked from your journal")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.mutedInk)
+                    }
+                    .padding(.bottom, 28)
 
-                    redoCard
-                    drillCard
-                    comingSoonCard(icon: "message", title: "Text someone in Chinese",
-                                   detail: "Role-play texting about the topics you find hardest")
+                    redoRow
+                    drillRow
+                    PracticeRow(title: "Text someone in Chinese", detail: "Coming soon", enabled: false)
                 }
-                .padding(16)
+                .padding(20)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .pageStyle()
             .navigationTitle("Practice")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // Hides the small system title: the page has its own, like the Journal.
+                ToolbarItem(placement: .principal) { Text("").accessibilityHidden(true) }
+            }
             .fullScreenCover(item: $redo) { session in
                 RedoSessionView(items: session.items)
             }
@@ -35,23 +45,19 @@ struct PracticeView: View {
         }
     }
 
-    // MARK: - Cards
+    // MARK: - Exercises
 
     @ViewBuilder
-    private var redoCard: some View {
+    private var redoRow: some View {
         let candidates = store.redoSet()
-        let topPoints = Array(Set(candidates.flatMap { $0.items.compactMap(\.point) })).prefix(2)
-
         Button {
             redo = RedoSession(items: candidates)
         } label: {
-            PracticeCard(icon: "arrow.counterclockwise",
-                         title: "Redo your mistakes",
-                         detail: candidates.isEmpty
+            PracticeRow(title: "Redo your mistakes",
+                        detail: candidates.isEmpty
                             ? "Use the keyboard while you text. Your mistakes show up here to practice."
                             : "\(candidates.count) from your journal · about 2 min",
-                         tags: topPoints.map(\.capitalizedFirst),
-                         enabled: !candidates.isEmpty)
+                        enabled: !candidates.isEmpty)
         }
         .buttonStyle(.plain)
         .disabled(candidates.isEmpty)
@@ -59,25 +65,19 @@ struct PracticeView: View {
 
     // "Say it naturally": new English situations built on your weak points.
     @ViewBuilder
-    private var drillCard: some View {
+    private var drillRow: some View {
         let points = store.drillPoints()
         Button {
             drill = DrillSession(points: points)
         } label: {
-            PracticeCard(icon: "bolt",
-                         title: "Say it naturally",
-                         detail: points.isEmpty
+            PracticeRow(title: "Say it naturally",
+                        detail: points.isEmpty
                             ? "Use the keyboard while you text. Drills get built from your mistakes."
                             : "Text \(points.count) new situations in Chinese · about 3 min",
-                         tags: points.prefix(2).map { $0.point.capitalizedFirst },
-                         enabled: !points.isEmpty)
+                        enabled: !points.isEmpty)
         }
         .buttonStyle(.plain)
         .disabled(points.isEmpty)
-    }
-
-    private func comingSoonCard(icon: String, title: String, detail: String) -> some View {
-        PracticeCard(icon: icon, title: title, detail: detail, tags: ["Coming soon"], enabled: false)
     }
 }
 
@@ -86,47 +86,32 @@ struct RedoSession: Identifiable {
     let items: [JournalEntry]
 }
 
-struct PracticeCard: View {
-    let icon: String
+/// One exercise in the list.
+struct PracticeRow: View {
     let title: String
     let detail: String
-    let tags: [String]
     let enabled: Bool
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(enabled ? .blue : .secondary)
-                .frame(width: 40, height: 40)
-                .background((enabled ? Color.blue : Color.secondary).opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
-                Text(detail)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !tags.isEmpty {
-                    FlowLayout(spacing: 6) {
-                        ForEach(tags, id: \.self) { tag in
-                            Text(tag)
-                                .font(.caption2.weight(.medium))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background((enabled ? Color.blue : Color.secondary).opacity(0.12), in: Capsule())
-                                .foregroundStyle(enabled ? .blue : .secondary)
-                        }
-                    }
-                    .padding(.top, 2)
+        RuledRow {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.title3.weight(.semibold))
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.mutedInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if enabled {
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.mutedInk)
                 }
             }
-            Spacer(minLength: 0)
-            if enabled {
-                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary).padding(.top, 12)
-            }
+            .padding(.vertical, 6)
         }
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
         .opacity(enabled ? 1 : 0.6)
     }
 }

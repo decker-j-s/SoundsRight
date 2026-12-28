@@ -49,8 +49,8 @@ struct DrillSessionView: View {
                 case .failed(let message):
                     VStack(spacing: 14) {
                         Spacer()
-                        FeedbackCard(color: .red, icon: "wifi.exclamationmark", title: "Couldn't make drills") {
-                            Text(message).font(.caption).foregroundStyle(.secondary)
+                        FeedbackCard(color: Theme.ink, icon: "wifi.exclamationmark", title: "Couldn't make drills") {
+                            Text(message).font(.caption).foregroundStyle(Theme.mutedInk)
                         }
                         WideButton(title: "Try again", prominent: true) { Task { await load() } }
                         Spacer()
@@ -60,7 +60,7 @@ struct DrillSessionView: View {
                     if finished || drills.isEmpty { summary } else { question }
                 }
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .pageStyle()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if loading == .ready && !finished && index > 0 {
@@ -72,12 +72,13 @@ struct DrillSessionView: View {
                 }
                 if loading == .ready && !finished && !drills.isEmpty {
                     ToolbarItem(placement: .principal) {
-                        Text("\(index + 1) of \(drills.count)").font(.subheadline).foregroundStyle(.secondary)
+                        Text("\(index + 1) of \(drills.count)").font(.subheadline).foregroundStyle(Theme.mutedInk)
                     }
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
         }
+        .tint(Theme.ink)
         .task { await load() }
     }
 
@@ -104,26 +105,21 @@ struct DrillSessionView: View {
 
                 Text("Say it naturally")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.mutedInk)
                     .padding(.top, 4)
 
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 18) {
                     // The situation, with the weak point it practices
                     VStack(alignment: .leading, spacing: 8) {
                         Text(drill.point.capitalizedFirst)
-                            .font(.caption2.weight(.medium))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Color.blue.opacity(0.12), in: Capsule())
-                            .foregroundStyle(.blue)
-                        Text(drill.situation).font(.body)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.mutedInk)
+                        Text(drill.situation).font(.title3)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
 
                     TextField("用中文写…", text: $answer, axis: .vertical)
-                        .font(.title3)
+                        .font(.title2)
                         .focused($answerFocused)
                         .submitLabel(.done)
                         .onSubmit { if canCheck { check() } }
@@ -134,9 +130,7 @@ struct DrillSessionView: View {
                             if canCheck { check() }
                         }
                         .disabled(isLocked)
-                        .padding(14)
-                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.blue.opacity(answerFocused ? 0.6 : 0), lineWidth: 1.5))
+                        .modifier(WritingLine(active: answerFocused))
 
                     feedback
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -147,7 +141,7 @@ struct DrillSessionView: View {
                 .transition(.asymmetric(insertion: .move(edge: goingBack ? .leading : .trailing).combined(with: .opacity),
                                         removal: .move(edge: goingBack ? .trailing : .leading).combined(with: .opacity)))
             }
-            .padding(16)
+            .padding(20)
             .animation(.spring(duration: 0.35), value: phase)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -177,45 +171,45 @@ struct DrillSessionView: View {
     private var feedback: some View {
         switch phase {
         case .correct(let reason, let native, let tip):
-            FeedbackCard(color: .green, icon: "checkmark.circle.fill", title: "对！") {
+            FeedbackCard(color: Theme.right, icon: "checkmark.circle.fill", title: "对！") {
                 if !reason.isEmpty {
-                    Text(reason).font(.subheadline).foregroundStyle(.secondary)
+                    Text(reason).font(.subheadline).foregroundStyle(Theme.mutedInk)
                 }
                 if !native.isEmpty && !sameText(native, answer) {
                     // Correct, but a native would usually text it differently.
                     Text("Natives often say: \(native)").font(.subheadline.weight(.medium))
                     if !tip.isEmpty {
-                        Text(tip).font(.subheadline).foregroundStyle(.secondary)
+                        Text(tip).font(.subheadline).foregroundStyle(Theme.mutedInk)
                     }
                 } else if !sameText(drill.example, answer) {
-                    Text("Another way to say it: \(drill.example)").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Another way to say it: \(drill.example)").font(.subheadline).foregroundStyle(Theme.mutedInk)
                 }
             }
         case .notQuite(let result, let checked):
             let isError = result.verdict == "error"
-            FeedbackCard(color: isError ? .red : .orange,
+            FeedbackCard(color: isError ? Theme.wrong : Theme.almost,
                          icon: isError ? "xmark.circle.fill" : "lightbulb.fill",
                          title: isError ? "错" : "不太对") {
                 if result.corrected != checked {
                     TrackedChanges(original: checked, corrected: result.corrected).font(.body)
                 }
-                Text(result.reason).font(.subheadline).foregroundStyle(.secondary)
+                Text(result.reason).font(.subheadline).foregroundStyle(Theme.mutedInk)
             }
         case .different(let reason):
-            FeedbackCard(color: .orange, icon: "arrow.uturn.left.circle.fill", title: "换一句了？") {
-                Text(reason).font(.subheadline).foregroundStyle(.secondary)
-                Text("Text what the situation above asks for.").font(.subheadline).foregroundStyle(.secondary)
+            FeedbackCard(color: Theme.almost, icon: "arrow.uturn.left.circle.fill", title: "换一句了？") {
+                Text(reason).font(.subheadline).foregroundStyle(Theme.mutedInk)
+                Text("Text what the situation above asks for.").font(.subheadline).foregroundStyle(Theme.mutedInk)
             }
         case .unclear:
-            FeedbackCard(color: .orange, icon: "questionmark.circle.fill", title: "看不懂") {
-                Text("Couldn't understand that. Check what you typed.").font(.subheadline).foregroundStyle(.secondary)
+            FeedbackCard(color: Theme.almost, icon: "questionmark.circle.fill", title: "看不懂") {
+                Text("Couldn't understand that. Check what you typed.").font(.subheadline).foregroundStyle(Theme.mutedInk)
             }
         case .failed(let message):
-            FeedbackCard(color: .red, icon: "wifi.exclamationmark", title: "Couldn't check") {
-                Text(message).font(.caption).foregroundStyle(.secondary)
+            FeedbackCard(color: Theme.ink, icon: "wifi.exclamationmark", title: "Couldn't check") {
+                Text(message).font(.caption).foregroundStyle(Theme.mutedInk)
             }
         case .answerShown:
-            FeedbackCard(color: .blue, icon: "eye.fill", title: "One way to say it") {
+            FeedbackCard(color: Theme.ink, icon: "eye.fill", title: "One way to say it") {
                 Text(drill.example).font(.title3)
             }
         case .checking:
@@ -332,14 +326,14 @@ struct DrillSessionView: View {
             Image(systemName: right.count == drills.count ? "star.fill"
                   : right.count > 0 ? "checkmark.circle.fill" : "arrow.counterclockwise.circle.fill")
                 .font(.system(size: 52))
-                .foregroundStyle(right.count == drills.count ? .yellow : right.count > 0 ? .green : .blue)
+                .foregroundStyle(right.count > 0 ? Theme.right : Theme.mutedInk)
             Text("\(right.count) of \(drills.count) right")
-                .font(.title.weight(.semibold))
+                .font(Theme.heading(.title))
             Text(right.count == drills.count
                  ? "Every one right without looking. 太棒了！"
                  : "Each round has new situations, so come back and try again.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.mutedInk)
                 .multilineTextAlignment(.center)
             Spacer()
             WideButton(title: "Done", prominent: true) { dismiss() }

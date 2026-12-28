@@ -1,8 +1,10 @@
 import SwiftUI
 
 // Settings (the gear on the Journal): whether the keyboard is set up, the
-// sharing switch from onboarding, Delete my data, and the privacy policy.
+// sharing switch from onboarding, Delete my data, the privacy policy, and
+// exporting the journal.
 struct SettingsView: View {
+    @ObservedObject var store: JournalStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("onboarded") private var onboarded = true
@@ -17,28 +19,46 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Keyboard") {
-                    status("Keyboard added", keyboardAdded)
-                    status("Full Access", fullAccess)
-                    Button("Show setup again") { onboarded = false }
-                }
+                Group {
+                    Section("Keyboard") {
+                        status("Keyboard added", keyboardAdded)
+                        status("Full Access", fullAccess)
+                        Button("Show setup again") { onboarded = false }
+                    }
 
-                Section {
-                    Toggle("Share checked messages", isOn: $share)
-                        .onChange(of: share) { _, on in KeyboardStatus.setSharing(on) }
-                    Button("Delete my data", role: .destructive) { confirmDelete = true }
-                        .disabled(deleting)
-                    Link("Privacy policy", destination: URL(string: Secrets.serverURL + "/privacy")!)
-                } header: {
-                    Text("Privacy")
-                } footer: {
-                    Text(deleteMessage ?? "Only messages you tap Check on. Used to test and train our own correction model.")
-                }
+                    Section {
+                        Toggle("Share checked messages", isOn: $share)
+                            .tint(Theme.right)
+                            .onChange(of: share) { _, on in KeyboardStatus.setSharing(on) }
+                        Button("Delete my data", role: .destructive) { confirmDelete = true }
+                            .foregroundStyle(.red)     // the page's ink tint would hide the warning color
+                            .disabled(deleting)
+                        Link("Privacy policy", destination: URL(string: Secrets.serverURL + "/privacy")!)
+                    } header: {
+                        Text("Privacy")
+                    } footer: {
+                        Text(deleteMessage ?? "Only messages you tap Check on. Used to test and train our own correction model.")
+                    }
 
-                Section("About") {
-                    LabeledContent("Version", value: version)
+                    if !store.entries.isEmpty {
+                        // Each opens the share sheet (Copy, AirDrop, Notes…).
+                        Section("Journal") {
+                            // Every saved message as plain text, one per line.
+                            ShareLink("Share my texts", item: store.exportText)
+                            // The journal file itself (fixes, reasons, labels), for
+                            // the dataset on the Mac: AirDrop it, then data.py import.
+                            ShareLink("Export full data", item: Journal.fileURL)
+                        }
+                    }
+
+                    Section("About") {
+                        LabeledContent("Version", value: version)
+                    }
                 }
+                .listRowBackground(Theme.fill)
             }
+            .scrollContentBackground(.hidden)     // hides the system gray
+            .pageStyle()
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -65,7 +85,7 @@ struct SettingsView: View {
     private func status(_ title: String, _ ok: Bool) -> some View {
         LabeledContent(title) {
             Image(systemName: ok ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(ok ? .green : .secondary)
+                .foregroundStyle(ok ? Theme.right : Theme.mutedInk)
         }
     }
 

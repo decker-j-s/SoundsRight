@@ -41,7 +41,7 @@ struct RedoSessionView: View {
             Group {
                 if finished || items.isEmpty { summary } else { question }
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .pageStyle()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if !finished && index > 0 {
@@ -53,12 +53,13 @@ struct RedoSessionView: View {
                 }
                 if !finished {
                     ToolbarItem(placement: .principal) {
-                        Text("\(index + 1) of \(items.count)").font(.subheadline).foregroundStyle(.secondary)
+                        Text("\(index + 1) of \(items.count)").font(.subheadline).foregroundStyle(Theme.mutedInk)
                     }
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
         }
+        .tint(Theme.ink)
         .onAppear { if !items.isEmpty { startItem() } }
     }
 
@@ -72,23 +73,21 @@ struct RedoSessionView: View {
 
                 Text("Redo your mistake")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.mutedInk)
                     .padding(.top, 4)
 
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 18) {
                 // What you originally wrote
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("You wrote:").font(.caption).foregroundStyle(.secondary)
-                    Text(entry.original).font(.title3)
-                    Text(instructions).font(.footnote).foregroundStyle(.secondary)
+                    Text("You wrote:").font(.footnote).foregroundStyle(Theme.mutedInk)
+                    Text(entry.original).font(.title2)
+                    Text(instructions).font(.footnote).foregroundStyle(Theme.mutedInk)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
 
                 // Your fix (starts empty: you write the whole message again)
                 TextField("再写一遍…", text: $answer, axis: .vertical)
-                    .font(.title3)
+                    .font(.title2)
                     .focused($answerFocused)
                     .submitLabel(.done)
                     .onSubmit { if canCheck { check() } }
@@ -99,9 +98,7 @@ struct RedoSessionView: View {
                         if canCheck { check() }
                     }
                     .disabled(phase == .checking || phase == .correct || phase == .answerShown)
-                    .padding(14)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.blue.opacity(answerFocused ? 0.6 : 0), lineWidth: 1.5))
+                    .modifier(WritingLine(active: answerFocused))
 
                 feedback
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -114,7 +111,7 @@ struct RedoSessionView: View {
                 .transition(.asymmetric(insertion: .move(edge: goingBack ? .leading : .trailing).combined(with: .opacity),
                                         removal: .move(edge: goingBack ? .trailing : .leading).combined(with: .opacity)))
             }
-            .padding(16)
+            .padding(20)
             .animation(.spring(duration: 0.35), value: phase)
         }
         .scrollDismissesKeyboard(.interactively)   // drag down to hide the keyboard
@@ -138,45 +135,45 @@ struct RedoSessionView: View {
     private var feedback: some View {
         switch phase {
         case .correct:
-            FeedbackCard(color: .green, icon: "checkmark.circle.fill", title: "对！") {
+            FeedbackCard(color: Theme.right, icon: "checkmark.circle.fill", title: "对！") {
                 if !correctReason.isEmpty {
-                    Text(correctReason).font(.subheadline).foregroundStyle(.secondary)
+                    Text(correctReason).font(.subheadline).foregroundStyle(Theme.mutedInk)
                 }
             }
         case .notQuite(let result, let checked):
             // Same split as the keyboard: a real mistake = 错, just not natural yet = 不太对.
             let isError = result.verdict == "error"
-            FeedbackCard(color: isError ? .red : .orange,
+            FeedbackCard(color: isError ? Theme.wrong : Theme.almost,
                          icon: isError ? "xmark.circle.fill" : "lightbulb.fill",
                          title: isError ? "错" : "不太对") {
                 if result.corrected != checked {
                     TrackedChanges(original: checked, corrected: result.corrected).font(.body)
                 }
-                Text(result.reason).font(.subheadline).foregroundStyle(.secondary)
+                Text(result.reason).font(.subheadline).foregroundStyle(Theme.mutedInk)
             }
         case .unchanged:
-            FeedbackCard(color: .secondary, icon: "pencil", title: "That's the same as before") {
-                Text("Find the mistake and write it again with it fixed.").font(.subheadline).foregroundStyle(.secondary)
+            FeedbackCard(color: Theme.mutedInk, icon: "pencil", title: "That's the same as before") {
+                Text("Find the mistake and write it again with it fixed.").font(.subheadline).foregroundStyle(Theme.mutedInk)
             }
         case .different(let reason):
-            FeedbackCard(color: .orange, icon: "arrow.uturn.left.circle.fill", title: "换一句了？") {
-                Text(reason).font(.subheadline).foregroundStyle(.secondary)
+            FeedbackCard(color: Theme.almost, icon: "arrow.uturn.left.circle.fill", title: "换一句了？") {
+                Text(reason).font(.subheadline).foregroundStyle(Theme.mutedInk)
                 Text("Rewrite the message above with the mistake fixed.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(Theme.mutedInk)
             }
         case .unclear:
-            FeedbackCard(color: .orange, icon: "questionmark.circle.fill", title: "看不懂") {
-                Text("Couldn't understand that. Check what you typed.").font(.subheadline).foregroundStyle(.secondary)
+            FeedbackCard(color: Theme.almost, icon: "questionmark.circle.fill", title: "看不懂") {
+                Text("Couldn't understand that. Check what you typed.").font(.subheadline).foregroundStyle(Theme.mutedInk)
             }
         case .failed(let message):
-            FeedbackCard(color: .red, icon: "wifi.exclamationmark", title: "Couldn't check") {
-                Text(message).font(.caption).foregroundStyle(.secondary)
+            FeedbackCard(color: Theme.ink, icon: "wifi.exclamationmark", title: "Couldn't check") {
+                Text(message).font(.caption).foregroundStyle(Theme.mutedInk)
             }
         case .answerShown:
-            FeedbackCard(color: .blue, icon: "eye.fill", title: "The fix") {
+            FeedbackCard(color: Theme.ink, icon: "eye.fill", title: "The fix") {
                 TrackedChanges(original: entry.original, corrected: entry.corrected).font(.title3)
                 ForEach(Array(entry.items.enumerated()), id: \.offset) { _, item in
-                    Text(item.reason).font(.subheadline).foregroundStyle(.secondary)
+                    Text(item.reason).font(.subheadline).foregroundStyle(Theme.mutedInk)
                 }
             }
         case .checking:
@@ -311,14 +308,14 @@ struct RedoSessionView: View {
             Image(systemName: rightCount == items.count ? "star.fill"
                   : rightCount > 0 ? "checkmark.circle.fill" : "arrow.counterclockwise.circle.fill")
                 .font(.system(size: 52))
-                .foregroundStyle(rightCount == items.count ? .yellow : rightCount > 0 ? .green : .blue)
+                .foregroundStyle(rightCount > 0 ? Theme.right : Theme.mutedInk)
             Text("\(rightCount) of \(items.count) fixed")
-                .font(.title.weight(.semibold))
+                .font(Theme.heading(.title))
             Text(rightCount == items.count
                  ? "You fixed every one without looking. 太棒了！"
                  : "Come back and redo them later. Fixing them from memory is what makes them stick.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.mutedInk)
                 .multilineTextAlignment(.center)
             Spacer()
             WideButton(title: "Done", prominent: true) { dismiss() }
@@ -344,7 +341,7 @@ struct CheckingCard: View {
                     ForEach(0..<3, id: \.self) { i in
                         let w = wave(time: t, dot: i)
                         Circle()
-                            .fill(Color.blue)
+                            .fill(Theme.ink)
                             .frame(width: 8, height: 8)
                             .opacity(0.25 + 0.75 * w)
                             .scaleEffect(0.8 + 0.3 * w)
@@ -353,11 +350,9 @@ struct CheckingCard: View {
             }
             Text(text)
                 .font(.subheadline)
-                .foregroundStyle(.blue)
             Spacer(minLength: 0)
         }
-        .padding(14)
-        .background(Color.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+        .softCard()
     }
 
     /// How bright a dot is right now, from 0 to 1. One pulse every 1.2 s,
@@ -381,9 +376,7 @@ struct FeedbackCard<Content: View>: View {
                 .foregroundStyle(color)
             content
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+        .softCard()
     }
 }
 
@@ -399,11 +392,11 @@ struct WideButton: View {
             Text(title)
                 .font(.headline)
                 .frame(maxWidth: .infinity, minHeight: 48)
-                .background(prominent ? Color.blue : Color(uiColor: .secondarySystemGroupedBackground),
-                            in: RoundedRectangle(cornerRadius: 14))
-                .contentShape(RoundedRectangle(cornerRadius: 14))
+                .background(prominent ? Theme.ink : Theme.card, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(prominent ? Color.clear : Theme.line))
+                .contentShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(prominent ? .white : .primary)
+        .foregroundStyle(prominent ? Theme.page : Theme.ink)
     }
 }

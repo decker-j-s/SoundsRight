@@ -19,8 +19,9 @@ struct ContentView: View {
                 .tabItem { Label("Journal", systemImage: "book") }
 
             PracticeView(store: store)
-                .tabItem { Label("Practice", systemImage: "sparkles") }
+                .tabItem { Label("Practice", systemImage: "pencil") }
         }
+        .tint(Theme.ink)         // the selected tab
         // Reload every time the app comes to the front: the keyboard saves
         // new corrections while the app is closed.
         .onChange(of: scenePhase, initial: true) { _, phase in

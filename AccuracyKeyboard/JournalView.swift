@@ -1,136 +1,114 @@
 import SwiftUI
 
-// The Journal tab: your most common mistakes first (patterns), then the
-// English words you had to look up, then your recent corrections.
+// The Journal tab answers one question: what do I keep getting wrong?
+// Your top mistake with a way to practice it, your last few corrections, and
+// two links to everything else (All mistakes, Words).
 struct JournalView: View {
     @ObservedObject var store: JournalStore
     @State private var showSettings = false
+    @State private var practice: RedoSession?     // the open "Practice this" session
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 32) {
+                    header
                     if store.entries.isEmpty {
                         emptyState
                     } else {
-                        patternsSection
-                        wordsSection
+                        if let top = store.patterns.first { topMistake(top) }
                         recentSection
+                        links
                     }
                 }
-                .padding(16)
+                .padding(20)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .pageStyle()
             .navigationTitle("Journal")
-            .sheet(isPresented: $showSettings) { SettingsView() }
+            .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $showSettings) { SettingsView(store: store) }
+            .fullScreenCover(item: $practice) { RedoSessionView(items: $0.items) }
             .toolbar {
-                // Settings: keyboard status, the sharing switch, Delete my data.
-                ToolbarItem(placement: .topBarLeading) {
+                // Hides the small system title: the page has its own (header).
+                ToolbarItem(placement: .principal) { Text("").accessibilityHidden(true) }
+                // Settings: keyboard status, the sharing switch, export, Delete my data.
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { showSettings = true } label: {
                         Label("Settings", systemImage: "gearshape")
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if !store.entries.isEmpty {
-                        // A small menu with two ways to export. Each opens the
-                        // share sheet (Copy, AirDrop, Notes…).
-                        Menu {
-                            // Every saved message as plain text, one per line.
-                            ShareLink(item: exportText) {
-                                Label("Share my texts", systemImage: "text.bubble")
-                            }
-                            // The journal file itself (fixes, reasons, labels), for
-                            // the dataset on the Mac: AirDrop it, then data.py import.
-                            ShareLink(item: Journal.fileURL) {
-                                Label("Export full data", systemImage: "doc.badge.arrow.up")
-                            }
-                        } label: {
-                            Label("Export", systemImage: "square.and.arrow.up")
-                        }
-                    }
-                }
             }
         }
-    }
-
-    /// Your original messages, oldest first, one per line, no repeats.
-    /// Line breaks inside a message become spaces so each message stays on one line.
-    private var exportText: String {
-        var seen = Set<String>()
-        var lines: [String] = []
-        for entry in store.entries.reversed() {
-            let line = entry.original
-                .components(separatedBy: .newlines)
-                .joined(separator: " ")
-                .trimmingCharacters(in: .whitespaces)
-            if !line.isEmpty && seen.insert(line).inserted {
-                lines.append(line)
-            }
-        }
-        return lines.joined(separator: "\n")
+        .tint(Theme.ink)
     }
 
     // MARK: - Sections
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Journal")
+                .font(Theme.heading(.largeTitle))
+                .accessibilityAddTraits(.isHeader)
+            if !store.entries.isEmpty {
+                let count = store.recentCount
+                Text("\(count) correction\(count == 1 ? "" : "s") in the last 30 days")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.mutedInk)
+            }
+        }
+    }
 
     private var emptyState: some View {
         VStack(spacing: 10) {
             Image(systemName: "book.closed")
                 .font(.system(size: 40))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.mutedInk)
             Text("No corrections yet")
                 .font(.headline)
             Text("Use the SoundsRight keyboard while you text. Every correction gets saved here, so you can see what you get wrong most.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.mutedInk)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 80)
     }
 
-    @ViewBuilder
-    private var patternsSection: some View {
-        let patterns = store.patterns
-        if !patterns.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionTitle("What you get wrong most", subtitle: "Last 30 days")
-                let maxCount = patterns.first?.count ?? 1
-                ForEach(patterns.prefix(8)) { pattern in
-                    NavigationLink {
-                        PatternDetailView(store: store, point: pattern.point)
-                    } label: {
-                        PatternRow(pattern: pattern, maxCount: maxCount)
+    /// Your most common mistake, shown big as a real correction. Tapping it
+    /// opens its page; "Practice this" starts a short session.
+    private func topMistake(_ pattern: JournalStore.Pattern) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            NavigationLink {
+                PatternDetailView(store: store, point: pattern.point)
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(pattern.count > 1 ? "You keep doing this one · \(pattern.count) times" : "Watch for this one")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.mutedInk)
+                    if let item = pattern.newestItem {
+                        TrackedChanges(original: item.from, corrected: item.to)
+                            .font(.largeTitle)
                     }
-                    .buttonStyle(.plain)
+                    Text(pattern.point.capitalizedFirst)
+                        .font(.body)
                 }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())     // the empty space is tappable too
             }
-        }
-    }
+            .buttonStyle(.plain)
 
-    @ViewBuilder
-    private var wordsSection: some View {
-        let words = store.wordsLookedUp
-        if !words.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionTitle("Words you looked up", subtitle: "English you filled in")
-                FlowLayout(spacing: 8) {
-                    ForEach(words) { word in
-                        NavigationLink {
-                            WordDetailView(store: store, point: word.point)
-                        } label: {
-                            WordChip(point: word.point, count: word.count)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
+            Button("Practice this") {
+                practice = RedoSession(items: store.redoSet(for: pattern.point))
             }
+            .buttonStyle(InkButtonStyle())
         }
     }
 
     private var recentSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle("Recent", subtitle: nil)
-            ForEach(store.entries.prefix(15)) { entry in
+        VStack(alignment: .leading, spacing: 0) {
+            SectionTitle("Recent")
+            ForEach(store.latest) { entry in
                 NavigationLink {
                     EntryDetailView(store: store, entry: entry)
                 } label: {
@@ -140,61 +118,164 @@ struct JournalView: View {
             }
         }
     }
+
+    private var links: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            NavigationLink {
+                AllMistakesView(store: store)
+            } label: {
+                LinkRow(title: "All mistakes")
+            }
+            if !store.wordsLookedUp.isEmpty {
+                NavigationLink {
+                    WordsView(store: store)
+                } label: {
+                    LinkRow(title: "Words you looked up")
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - The two list pages
+
+/// Every kind of mistake, most common first, then every correction.
+struct AllMistakesView: View {
+    @ObservedObject var store: JournalStore
+
+    var body: some View {
+        let patterns = store.allPatterns
+        ScrollView {
+            // Lazy: rows are only built as you scroll to them, so a long journal stays fast.
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if !patterns.isEmpty {
+                    SectionTitle("Most common")
+                    ForEach(patterns) { pattern in
+                        NavigationLink {
+                            PatternDetailView(store: store, point: pattern.point)
+                        } label: {
+                            PatternRow(pattern: pattern)
+                        }
+                    }
+                }
+                SectionTitle("Every correction")
+                    .padding(.top, patterns.isEmpty ? 0 : 28)
+                ForEach(store.entries) { entry in
+                    NavigationLink {
+                        EntryDetailView(store: store, entry: entry)
+                    } label: {
+                        EntryRow(entry: entry)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(20)
+        }
+        .pageStyle()
+        .navigationTitle("All mistakes")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// English words you had to fill in, most looked-up first.
+struct WordsView: View {
+    @ObservedObject var store: JournalStore
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(store.wordsLookedUp) { word in
+                    NavigationLink {
+                        WordDetailView(store: store, point: word.point)
+                    } label: {
+                        WordRow(point: word.point, count: word.count)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(20)
+        }
+        .pageStyle()
+        .navigationTitle("Words you looked up")
+        .navigationBarTitleDisplayMode(.inline)
+    }
 }
 
 // MARK: - Rows
 
 struct SectionTitle: View {
     let title: String
-    let subtitle: String?
-    init(_ title: String, subtitle: String?) { self.title = title; self.subtitle = subtitle }
+    init(_ title: String) { self.title = title }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(title).font(.title3.weight(.semibold))
-            if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(.secondary) }
+        Text(title)
+            .font(.headline)
+            .padding(.bottom, 10)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// One line of the journal: a thin line on top.
+struct RuledRow<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Rectangle().fill(Theme.line).frame(height: 1)
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 12)
+        }
+        .contentShape(Rectangle())     // the whole row is tappable
+    }
+}
+
+/// "All mistakes ›"
+struct LinkRow: View {
+    let title: String
+
+    var body: some View {
+        RuledRow {
+            HStack {
+                Text(title)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.mutedInk)
+            }
+            .padding(.vertical, 2)
         }
     }
 }
 
+/// A mistake you make, shown as its newest real correction.
 struct PatternRow: View {
     let pattern: JournalStore.Pattern
-    let maxCount: Int
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(pattern.point.capitalizedFirst)
-                    .font(.body)
-                    .multilineTextAlignment(.leading)
-                Spacer()
-                Text("\(pattern.count)")
-                    .font(.title3.weight(.semibold))
-                Image(systemName: "chevron.right")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
-            // Bar: how common this is compared to your most common mistake.
-            GeometryReader { geo in
-                Capsule().fill(.blue.opacity(0.15))
-                    .overlay(alignment: .leading) {
-                        Capsule().fill(.blue)
-                            .frame(width: geo.size.width * CGFloat(pattern.count) / CGFloat(max(maxCount, 1)))
+        RuledRow {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    if let item = pattern.newestItem {
+                        TrackedChanges(original: item.from, corrected: item.to)
+                            .font(.title3)
                     }
-            }
-            .frame(height: 6)
-            if let topic = pattern.mainTopic {
-                Text("Mostly about \(topic)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    Text(pattern.point.capitalizedFirst)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.mutedInk)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Text("\(pattern.count)×")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.mutedInk)
             }
         }
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
-struct WordChip: View {
+struct WordRow: View {
     let point: String     // e.g. "订 = book / reserve"
     let count: Int
 
@@ -203,21 +284,18 @@ struct WordChip: View {
         let parts = point.components(separatedBy: " = ")
         let chinese = parts.first ?? point
         let english = parts.count > 1 ? parts.dropFirst().joined(separator: " = ") : ""
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 4) {
-                Text(chinese).font(.headline)
-                if count > 1 { Text("×\(count)").font(.caption2).foregroundStyle(.secondary) }
-            }
-            if containsChinese(chinese) {
-                Text(pinyin(chinese)).font(.caption2).foregroundStyle(.secondary)
-            }
-            if !english.isEmpty {
-                Text(english).font(.caption).foregroundStyle(.secondary)
+        RuledRow {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(chinese).font(.title3)
+                if containsChinese(chinese) {
+                    Text(pinyin(chinese)).font(.footnote).foregroundStyle(Theme.mutedInk)
+                }
+                Spacer(minLength: 0)
+                Text(count > 1 ? "\(english) ×\(count)" : english)
+                    .font(.subheadline)
+                    .multilineTextAlignment(.trailing)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
@@ -225,41 +303,25 @@ struct EntryRow: View {
     let entry: JournalEntry
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            TrackedChanges(original: entry.original, corrected: entry.corrected)
-                .font(.body)
-            Text(entry.metaLine)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        RuledRow {
+            VStack(alignment: .leading, spacing: 4) {
+                TrackedChanges(original: entry.original, corrected: entry.corrected)
+                    .font(.body)
+                    .multilineTextAlignment(.leading)
+                Text(entry.metaLine)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.mutedInk)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
-/// The red/green line, same style as the keyboard.
-struct TrackedChanges: View {
-    let original: String
-    let corrected: String
-
-    var body: some View {
-        var line = AttributedString()
-        for segment in diffSegments(original: original, corrected: corrected) {
-            var piece = AttributedString(segment.text)
-            switch segment.kind {
-            case .same: break
-            case .removed:
-                piece.foregroundColor = .red
-                piece.strikethroughStyle = .single
-                piece.backgroundColor = .red.opacity(0.15)
-            case .added:
-                piece.foregroundColor = .green
-                piece.backgroundColor = .green.opacity(0.15)
-            }
-            line += piece
-        }
-        return Text(line)
+extension JournalEntry.Item {
+    /// Sometimes the reason and the point are the same words ("Time words go
+    /// before the verb."), so the page should only say it once.
+    var reasonRepeatsPoint: Bool {
+        guard let point else { return false }
+        return reason.trimmingCharacters(in: .punctuationCharacters).lowercased() == point.lowercased()
     }
 }
 
@@ -282,32 +344,57 @@ extension JournalEntry {
 
 // MARK: - Detail screens
 
-/// Every correction for one language point.
+/// One mistake's page: the correction, why, and every time you made it.
 struct PatternDetailView: View {
     @ObservedObject var store: JournalStore
     let point: String
+    @State private var practice: RedoSession?
 
     var body: some View {
-        let examples = store.examples(of: point)
+        let examples = store.examples(of: point)      // newest first
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(examples.count == 1 ? "1 time" : "\(examples.count) times")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                ForEach(examples) { entry in
-                    NavigationLink {
-                        EntryDetailView(store: store, entry: entry)
-                    } label: {
-                        EntryRow(entry: entry)
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let item = examples.first?.items.first(where: { $0.point == point }) {
+                        TrackedChanges(original: item.from, corrected: item.to)
+                            .font(.system(.largeTitle, weight: .medium))
+                        Text(point.capitalizedFirst).font(Theme.heading(.title3))
+                        if !item.reasonRepeatsPoint {
+                            Text(item.reason).foregroundStyle(Theme.mutedInk)
+                        }
                     }
-                    .buttonStyle(.plain)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+
+                VStack(alignment: .leading, spacing: 0) {
+                    SectionTitle(examples.count == 1 ? "When it happened" : "Your \(examples.count) times")
+                    ForEach(examples) { entry in
+                        NavigationLink {
+                            EntryDetailView(store: store, entry: entry)
+                        } label: {
+                            EntryRow(entry: entry)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
-            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle(point.capitalizedFirst)
+        // Stays at the bottom of the screen while the list scrolls.
+        .safeAreaInset(edge: .bottom) {
+            if !examples.isEmpty {
+                Button("Practice this") {
+                    practice = RedoSession(items: store.redoSet(for: point))
+                }
+                .buttonStyle(InkButtonStyle())
+                .padding(20)
+                .background(Theme.page)
+            }
+        }
+        .pageStyle()
         .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(item: $practice) { RedoSessionView(items: $0.items) }
     }
 }
 
@@ -320,44 +407,43 @@ struct EntryDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(entry.metaLine).font(.caption).foregroundStyle(.secondary)
+                    Text(entry.metaLine).font(.caption).foregroundStyle(Theme.mutedInk)
                     TrackedChanges(original: entry.original, corrected: entry.corrected)
-                        .font(.title3)
+                        .font(.title2)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 18)
 
                 ForEach(Array(entry.items.enumerated()), id: \.offset) { _, item in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(alignment: .top, spacing: 8) {
-                            ChineseWithPinyin(text: item.from, color: .red)
-                            Image(systemName: "arrow.right").font(.caption).foregroundStyle(.tertiary).padding(.top, 6)
-                            ChineseWithPinyin(text: item.to, color: .green)
-                        }
-                        Text(item.reason)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        if let point = item.point {
-                            Text(point.capitalizedFirst)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.blue)
+                    RuledRow {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .top, spacing: 8) {
+                                ChineseWithPinyin(text: item.from, color: Theme.wrong)
+                                Image(systemName: "arrow.right").font(.caption).foregroundStyle(Theme.mutedInk).padding(.top, 6)
+                                ChineseWithPinyin(text: item.to, color: Theme.right)
+                            }
+                            Text(item.reason)
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.mutedInk)
+                            if let point = item.point, !item.reasonRepeatsPoint {
+                                Text(point.capitalizedFirst)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(Theme.ink)
+                            }
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
                 }
 
                 Button("Delete from journal", role: .destructive) { confirmDelete = true }
+                    .foregroundStyle(.red)      // the page's ink tint would hide the warning color
                     .frame(maxWidth: .infinity)
                     .padding(.top, 8)
             }
-            .padding(16)
+            .padding(20)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .pageStyle()
         .navigationTitle(JournalEntry.dayText(entry.date))
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Delete this correction from your journal?", isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -380,7 +466,7 @@ struct ChineseWithPinyin: View {
                 .foregroundStyle(color)
                 .fixedSize(horizontal: false, vertical: true)
             if containsChinese(text) {
-                Text(pinyin(text)).font(.caption2).foregroundStyle(.secondary)
+                Text(pinyin(text)).font(.caption2).foregroundStyle(Theme.mutedInk)
             }
         }
     }

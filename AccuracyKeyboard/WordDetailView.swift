@@ -43,9 +43,9 @@ struct WordDetailView: View {
 
                 fromYourMessages
             }
-            .padding(16)
+            .padding(20)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .pageStyle()
         .navigationTitle(word)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
@@ -67,19 +67,19 @@ struct WordDetailView: View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(word).font(.system(size: 44, weight: .semibold))
-                Text(pinyin(word)).font(.title3).foregroundStyle(.secondary)
+                Text(pinyin(word)).font(.title3).foregroundStyle(Theme.mutedInk)
                 Text(explanation?.meaning ?? labelMeaning)
                     .font(.headline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.mutedInk)
             }
             Spacer()
             SpeakButton(text: word)
         }
-        .padding(.horizontal, 4)
+        .padding(.bottom, 8)
     }
 
     private func howToUse(_ e: WordExplanation) -> some View {
-        Card(title: "How to use it") {
+        TitledSection(title: "How to use it") {
             Text(e.howToUse)
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
@@ -88,11 +88,11 @@ struct WordDetailView: View {
                     ForEach(e.pairings, id: \.self) { pairing in
                         VStack(alignment: .leading, spacing: 0) {
                             Text(pairing).font(.subheadline.weight(.medium))
-                            Text(pinyin(pairing)).font(.caption2).foregroundStyle(.secondary)
+                            Text(pinyin(pairing)).font(.caption2).foregroundStyle(Theme.mutedInk)
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+                        .background(Theme.fill, in: RoundedRectangle(cornerRadius: 10))
                     }
                 }
                 .padding(.top, 4)
@@ -101,14 +101,14 @@ struct WordDetailView: View {
     }
 
     private func examples(_ e: WordExplanation) -> some View {
-        Card(title: "Example texts") {
+        TitledSection(title: "Example texts") {
             ForEach(Array(e.examples.enumerated()), id: \.offset) { index, example in
                 if index > 0 { Divider() }
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(example.chinese.chinesePunctuation).font(.body)
-                        Text(pinyin(example.chinese)).font(.caption).foregroundStyle(.secondary)
-                        Text(example.english).font(.caption).italic().foregroundStyle(.secondary)
+                        Text(pinyin(example.chinese)).font(.caption).foregroundStyle(Theme.mutedInk)
+                        Text(example.english).font(.caption).italic().foregroundStyle(Theme.mutedInk)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer()
@@ -119,11 +119,11 @@ struct WordDetailView: View {
     }
 
     private func watchOut(_ w: WordExplanation.WatchOut) -> some View {
-        Card(title: "Watch out") {
+        TitledSection(title: "Watch out") {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(w.word).font(.title3.weight(.semibold))
-                Text(pinyin(w.word)).font(.subheadline).foregroundStyle(.secondary)
-                Text(w.meaning).font(.subheadline).foregroundStyle(.secondary)
+                Text(pinyin(w.word)).font(.subheadline).foregroundStyle(Theme.mutedInk)
+                Text(w.meaning).font(.subheadline).foregroundStyle(Theme.mutedInk)
             }
             Text(w.note)
                 .font(.subheadline)
@@ -135,11 +135,11 @@ struct WordDetailView: View {
     private var fromYourMessages: some View {
         let examples = store.examples(of: point)
         if !examples.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text("From your messages · \(examples.count)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.headline)
                     .padding(.top, 6)
+                    .padding(.bottom, 10)
                 ForEach(examples) { entry in
                     NavigationLink {
                         EntryDetailView(store: store, entry: entry)
@@ -155,39 +155,35 @@ struct WordDetailView: View {
     private var loadingCard: some View {
         HStack(spacing: 10) {
             ProgressView()
-            Text("Getting the explanation…").foregroundStyle(.secondary)
+            Text("Getting the explanation…").foregroundStyle(Theme.mutedInk)
         }
         .frame(maxWidth: .infinity, minHeight: 80)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func errorCard(_ message: String) -> some View {
         VStack(spacing: 8) {
             Text("Couldn't load the explanation.").font(.subheadline.weight(.medium))
-            Text(message).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(message).font(.caption).foregroundStyle(Theme.mutedInk).multilineTextAlignment(.center)
             Button("Try again") { Task { await load() } }
         }
         .frame(maxWidth: .infinity)
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .softCard()
     }
 }
 
-// A titled white card, like the rest of the journal.
-struct Card<Content: View>: View {
+// A titled part of the page, with a thin line on top.
+struct TitledSection<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title.uppercased())
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            content
+        RuledRow {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.headline)
+                content
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
@@ -201,10 +197,10 @@ struct SpeakButton: View {
             Image(systemName: "speaker.wave.2.fill")
                 .font(small ? .caption : .body)
                 .frame(width: small ? 30 : 42, height: small ? 30 : 42)
-                .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                .background(Theme.fill, in: Circle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Theme.mutedInk)
         .accessibilityLabel("Play pronunciation")
     }
 }

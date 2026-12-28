@@ -13,7 +13,10 @@ struct OnboardingView: View {
     /// Called when they tap Done on the last screen.
     let onFinish: () -> Void
 
-    @State private var page = 0
+    // Which screen they're on. Saved on the phone (@AppStorage, not @State)
+    // because iOS restarts the app when Full Access is switched on, and setup
+    // should pick up where it was instead of starting over.
+    @AppStorage("setupPage") private var page = 0
     @State private var keyboardAdded = KeyboardStatus.isAdded
     @State private var fullAccess = KeyboardStatus.hasFullAccess
     @State private var share = KeyboardStatus.savedSharing   // off for new people; "Show setup again" keeps their choice
@@ -39,7 +42,7 @@ struct OnboardingView: View {
             .padding(.horizontal, 24)
             .padding(.top, 28)
         }
-        .background(Color(uiColor: .systemBackground))
+        .pageStyle()
         // Coming back from Settings: look again whether the keyboard and Full
         // Access are on, so the checkmarks turn green by themselves.
         .onChange(of: scenePhase) { _, phase in
@@ -53,29 +56,25 @@ struct OnboardingView: View {
     // MARK: - The five screens
 
     private var welcome: some View {
-        VStack(spacing: 16) {
-            HStack(spacing: 14) {
-                Text("不").foregroundStyle(.red).strikethrough(color: .red)
-                Text("没").foregroundStyle(.green)
-            }
-            .font(.system(size: 54, weight: .semibold))
-            .padding(.top, 20)
-
-            Text("Text in Chinese without second-guessing")
-                .font(.title2.weight(.semibold))
-                .multilineTextAlignment(.center)
-            Text("Before you send, check your message. You'll see what a native speaker would change, with pinyin and a short reason.")
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-
-            card {
-                (Text("我昨天") + Text("不").foregroundColor(.red).strikethrough(color: .red)
-                    + Text("没").foregroundColor(.green) + Text("去学校"))
-                    .font(.title3)
+        VStack(alignment: .leading, spacing: 16) {
+            // A real correction, the way the keyboard shows it.
+            VStack(spacing: 10) {
+                TrackedChanges(original: "我昨天不去学校", corrected: "我昨天没去学校")
+                    .font(.title)
                 Text("Use 没 for things that didn't happen in the past.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.mutedInk)
             }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .softCard()
+            .padding(.bottom, 12)
+
+            Text("Text in Chinese without second-guessing")
+                .font(Theme.heading(.title))
+            Text("Before you send, check your message. You'll see what a native speaker would change, with pinyin and a short reason.")
+                .foregroundStyle(Theme.mutedInk)
 
             Spacer()
             mainButton("Get started") { next() }
@@ -84,9 +83,9 @@ struct OnboardingView: View {
 
     private var addKeyboard: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Add SoundsRight").font(.title2.weight(.semibold))
+            Text("Add SoundsRight").font(Theme.heading(.title))
             Text("It works next to your usual Chinese keyboard.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.mutedInk)
 
             card {
                 step(1, "Tap **Open Settings**")
@@ -108,9 +107,9 @@ struct OnboardingView: View {
 
     private var allowFullAccess: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Turn on Allow Full Access").font(.title2.weight(.semibold))
+            Text("Turn on Allow Full Access").font(Theme.heading(.title))
             Text("The keyboard needs the internet to check your message. iPhone calls that \"Full Access\" and shows a scary warning. Here's what it really means:")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.mutedInk)
 
             card {
                 check("Only sends a message when you tap Check")
@@ -137,44 +136,59 @@ struct OnboardingView: View {
 
     private var howToUse: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Three taps").font(.title2.weight(.semibold))
+            // Scrolls when the keyboard leaves too little room, so the try-it
+            // box never gets squished.
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Three taps").font(Theme.heading(.title))
 
-            card {
-                step(1, "Type in your Chinese keyboard as usual")
-                step(2, "Tap \(Image(systemName: "globe")) to switch to SoundsRight")
-                step(3, "Tap **Check**")
+                        card {
+                            step(1, "Type in your Chinese keyboard as usual")
+                            step(2, "Tap \(Image(systemName: "globe")) to switch to SoundsRight")
+                            step(3, "Tap **Check**")
+                        }
+
+                        Text("Try it here")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.mutedInk)
+                        TextField("Type a message", text: $tryText, axis: .vertical)
+                            .font(.title3)
+                            .modifier(WritingLine(active: true))
+                            .id("tryBox")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollBounceBehavior(.basedOnSize)     // only scrolls if it has to
+                // The keyboard gets taller when a result comes in: keep the box in view.
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { _ in
+                    withAnimation { scroll.scrollTo("tryBox", anchor: .bottom) }
+                }
             }
 
-            Text("Try it here")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            TextField("Type a message", text: $tryText, axis: .vertical)
-                .padding(12)
-                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-
-            Spacer()
             mainButton("Next") { next() }
         }
     }
 
     private var sharing: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Help make the keyboard better").font(.title2.weight(.semibold))
+            Text("Help make the keyboard better").font(Theme.heading(.title))
             Text("If you turn this on, messages you check are saved, so we can see where the keyboard is wrong and fix it.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.mutedInk)
 
             Toggle("Share checked messages", isOn: $share)
-                .padding(14)
-                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                .tint(Theme.right)
+                .softCard()
 
             Text("Only messages you tap Check on. Never your name or contacts. Used to test and train our own correction model. Turn it off or delete your data anytime in Settings.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.mutedInk)
 
             Spacer()
             // Done works the same whether the switch is on or off.
             mainButton("Done") {
                 KeyboardStatus.setSharing(share)
+                page = 0   // so "Show setup again" starts from the first screen
                 onFinish()
             }
         }
@@ -186,7 +200,7 @@ struct OnboardingView: View {
         HStack(spacing: 6) {
             ForEach(0..<5) { i in
                 Circle()
-                    .fill(i <= page ? Color.primary : Color.secondary.opacity(0.3))
+                    .fill(i <= page ? Theme.ink : Theme.line)
                     .frame(width: 7, height: 7)
             }
         }
@@ -205,16 +219,15 @@ struct OnboardingView: View {
 
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) { content() }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+            .softCard()
     }
 
     private func step(_ number: Int, _ text: LocalizedStringKey) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("\(number).").foregroundStyle(.secondary)
+            Text("\(number).").foregroundStyle(Theme.mutedInk)
                 .frame(width: 20, alignment: .leading)   // so the steps line up
             Text(text)
+                .fixedSize(horizontal: false, vertical: true)   // wrap, never "as us…"
         }
     }
 
@@ -226,16 +239,13 @@ struct OnboardingView: View {
     private func status(_ ok: Bool, done: String, waiting: String) -> some View {
         Label(ok ? done : waiting, systemImage: ok ? "checkmark.circle.fill" : "circle")
             .font(.subheadline)
-            .foregroundStyle(ok ? .green : .secondary)
+            .foregroundStyle(ok ? Theme.right : Theme.mutedInk)
     }
 
     private func mainButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
-        }
-        .buttonStyle(.borderedProminent)
-        .buttonBorderShape(.roundedRectangle(radius: 12))
-        .controlSize(.large)
+        Button(title, action: action)
+            .buttonStyle(InkButtonStyle())
+            .padding(.bottom, 8)
     }
 
     private func skipButton(_ title: String, action: @escaping () -> Void) -> some View {

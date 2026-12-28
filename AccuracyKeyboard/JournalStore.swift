@@ -30,13 +30,9 @@ final class JournalStore: ObservableObject {
         var id: String { point }
         var count: Int { examples.count }
 
-        /// "making plans" if most examples were about that (only when there's a clear winner).
-        var mainTopic: String? {
-            let topics = examples.compactMap(\.topic).filter { $0 != "other" }
-            guard topics.count >= 2 else { return nil }
-            let counts = Dictionary(grouping: topics, by: { $0 }).mapValues(\.count)
-            guard let best = counts.max(by: { $0.value < $1.value }), best.value * 2 > topics.count else { return nil }
-            return best.key
+        /// The newest change for this point, e.g. 不 → 没 (examples are newest first).
+        var newestItem: JournalEntry.Item? {
+            examples.first?.items.first { $0.point == point }
         }
     }
 
@@ -46,19 +42,52 @@ final class JournalStore: ObservableObject {
         return entries.filter { $0.date >= cutoff }
     }
 
+    /// How many corrections you got in the last 30 days.
+    var recentCount: Int { recent30Days.count }
+
+    /// Your last 3 corrections. A message you checked twice shows once.
+    var latest: [JournalEntry] {
+        var seen = Set<String>()
+        return Array(entries.filter { seen.insert($0.original).inserted }.prefix(3))
+    }
+
     /// Grammar, word choice, tone, etc., most common first (English gaps are listed separately).
     var patterns: [Pattern] {
         group(recent30Days, where: { $0.type != "english gap" })
     }
 
-    /// English words you had to fill in, like "订 = book / reserve".
+    /// The same, but since you started, for the All mistakes page.
+    var allPatterns: [Pattern] {
+        group(entries, where: { $0.type != "english gap" })
+    }
+
+    /// English words you had to fill in, like "订 = book / reserve" (all time).
     var wordsLookedUp: [Pattern] {
-        group(recent30Days, where: { $0.type == "english gap" })
+        group(entries, where: { $0.type == "english gap" })
     }
 
     /// Every correction that contains `point` (all time, newest first).
     func examples(of point: String) -> [JournalEntry] {
         entries.filter { $0.items.contains { $0.point == point } }
+    }
+
+    // MARK: - Export
+
+    /// Your original messages, oldest first, one per line, no repeats.
+    /// Line breaks inside a message become spaces so each message stays on one line.
+    var exportText: String {
+        var seen = Set<String>()
+        var lines: [String] = []
+        for entry in entries.reversed() {
+            let line = entry.original
+                .components(separatedBy: .newlines)
+                .joined(separator: " ")
+                .trimmingCharacters(in: .whitespaces)
+            if !line.isEmpty && seen.insert(line).inserted {
+                lines.append(line)
+            }
+        }
+        return lines.joined(separator: "\n")
     }
 
     // MARK: - Practice
@@ -91,6 +120,14 @@ final class JournalStore: ObservableObject {
             .sorted { score($0) != score($1) ? score($0) > score($1) : $0.date > $1.date }
             .prefix(limit)
             .map { $0 }
+    }
+
+    /// "Practice this": your newest messages with one particular mistake.
+    func redoSet(for point: String, limit: Int = 5) -> [JournalEntry] {
+        var seen = Set<String>()
+        return Array(examples(of: point)
+            .filter { seen.insert($0.original).inserted }          // skip repeats of the same message
+            .prefix(limit))
     }
 
     private func group(_ list: [JournalEntry], where include: (JournalEntry.Item) -> Bool) -> [Pattern] {
