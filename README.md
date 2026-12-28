@@ -20,7 +20,7 @@ I'm learning Mandarin (3rd-year university Chinese plus a summer in Beijing). My
 </table>
 
 <p align="center">
-  <img src="docs/screenshots/mac-checker.png" width="760" alt="Mac Accuracy Checker window over a Messages chat, fixing word order: 明年 moves before 去中国"><br>
+  <img src="docs/screenshots/mac-checker.png" width="520" alt="Mac Accuracy Checker window fixing word order: 明年 moves before 去中国"><br>
   <sub><b>Mac</b>: press ⌃⌥C in any app. Here it fixes word order (time words go before the verb).</sub>
 </p>
 
@@ -43,6 +43,12 @@ Type with Apple's Chinese keyboard as usual, tap 🌐 to switch to SoundsRight, 
 Press **⌃⌥C** in any app's message box. A floating window shows the result; **Return** replaces the message, **Esc** closes. Also available from right-click › Services.
 
 ### iPhone app: Journal and Practice
+
+<p align="center">
+  <img src="docs/screenshots/iphone-journal.png" width="240" alt="Journal showing the most common mistake, a Practice this button, and recent corrections"><br>
+  <sub><b>The Journal</b>: the mistake to watch for, then recent corrections (sample data)</sub>
+</p>
+
 - **Journal:** every correction is saved on the device and labeled by mistake type, so the app can show what I get wrong most (e.g. *不 vs 没 for past actions*, *time words go before the verb*), the English words I had to look up, and recent fixes. Tap a word for a short explanation with pinyin
 - **Redo your mistakes:** my most common past mistakes come back as blank prompts; I rewrite the message and it's graded (对 / 不太对 / 错) on whether the mistake is fixed and the result sounds natural
 - **Say it naturally:** short English situations built around my weak points ("text your friend that you didn't go to class yesterday"); I answer in Chinese and get graded, plus how a native speaker would often say it
