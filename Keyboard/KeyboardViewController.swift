@@ -127,6 +127,7 @@ class KeyboardViewController: UIInputViewController {
             model.original = text
             do {
                 let result = try await ClaudeClient.check(text, tone: model.tone)
+                model.startRating()
                 if result.isUnclear {
                     model.state = .unclear
                 } else if result.isNatural(original: text) {

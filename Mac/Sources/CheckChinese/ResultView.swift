@@ -8,10 +8,6 @@ struct ResultView: View {
     let onClose: () -> Void
     let onToneChange: () -> Void
 
-    // A light tint of the text color: a lighter gray in dark mode, a slightly
-    // darker gray in light mode, so cards always stand out from the window.
-    private let cardColor = Color.primary.opacity(0.07)
-
     var body: some View {
         VStack(spacing: 10) {
             // Casual · Polite · Formal
@@ -21,7 +17,7 @@ struct ResultView: View {
             .pickerStyle(.segmented)
             .controlSize(.small)
             .labelsHidden()
-            .frame(width: 240)
+            .frame(width: 240, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .onChange(of: model.tone) { onToneChange() }
 
@@ -34,8 +30,9 @@ struct ResultView: View {
         .padding(.top, 18)   // room for the transparent title bar
         .frame(width: 440)
         .fixedSize(horizontal: false, vertical: true)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .pageStyle()
         .animation(.spring(duration: 0.35), value: model.state)
+        .animation(.easeOut(duration: 0.2), value: model.feedback)
     }
 
     // MARK: - One look per state
@@ -47,9 +44,9 @@ struct ResultView: View {
             centeredCard {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 28, weight: .bold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.mutedInk)
                     .symbolEffect(.variableColor.iterative, options: .repeating)
-                Text("检查中…").foregroundStyle(.secondary)
+                Text("检查中…").foregroundStyle(Theme.mutedInk)
                 Text(model.original).font(.title3).padding(.top, 4)
             }
 
@@ -57,12 +54,10 @@ struct ResultView: View {
             centeredCard {
                 Image(systemName: "questionmark")
                     .font(.system(size: 24, weight: .bold))
-                    .foregroundStyle(.orange)
-                    .frame(width: 50, height: 50)
-                    .background(.orange.opacity(0.15), in: Circle())
+                    .foregroundStyle(Theme.almost)
                 Text("看不懂").font(.title3.weight(.semibold))
                 Text("Couldn't understand this message. Check what you typed and try again.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.mutedInk)
                     .multilineTextAlignment(.center)
                 Text(model.original).font(.title3).padding(.top, 4)
             }
@@ -72,13 +67,11 @@ struct ResultView: View {
             HStack(spacing: 12) {
                 Image(systemName: "checkmark")
                     .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(.green)
-                    .frame(width: 42, height: 42)
-                    .background(.green.opacity(0.15), in: Circle())
+                    .foregroundStyle(Theme.right)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("很自然！").font(.headline)
-                    Text(model.tone == .casual ? "Sounds natural. Send it." : "Fits a \(model.tone.rawValue) tone. Send it.")
-                        .foregroundStyle(.secondary)
+                    Text(naturalNote)
+                        .foregroundStyle(Theme.mutedInk)
                     Text(model.original)
                         .font(.title3)
                         .textSelection(.enabled)
@@ -86,19 +79,19 @@ struct ResultView: View {
                         .padding(.top, 2)
                 }
                 Spacer()
+                if model.canRate { ThumbsDownButton(feedback: model.feedback, first: .missed, size: 26, onRate: model.rate) }
                 speakButton(model.original)
             }
-            .padding(14)
-            .background(cardColor, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.vertical, 14)
             .appearIn(order: 0)
 
         case .failed(let message):
             centeredCard {
                 Image(systemName: "wifi.exclamationmark")
                     .font(.system(size: 24))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Theme.ink)     // red is only for wrong Chinese
                 Text(message)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.mutedInk)
                     .multilineTextAlignment(.center)
             }
 
@@ -107,85 +100,95 @@ struct ResultView: View {
         }
     }
 
-    private func suggestion(_ result: CheckResult) -> some View {
-        let isError = result.verdict == "error"
-        let color: Color = isError ? .red : .orange
-
-        return VStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label(isError ? "有错" : "不太自然",
-                          systemImage: isError ? "exclamationmark.triangle.fill" : "lightbulb.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(color)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(color.opacity(0.15), in: Capsule())
-                    if model.tone != .casual {        // reminder of which tone was used
-                        Text(model.tone.label)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(.secondary.opacity(0.15), in: Capsule())
-                    }
-                    Spacer()
-                    speakButton(result.corrected)
-                }
-                trackedChanges(diffSegments(original: model.original, corrected: result.corrected))
-                    .font(sentenceFont(for: result))
-                    .textSelection(.enabled)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(cardColor, in: RoundedRectangle(cornerRadius: 12))
-            .appearIn(order: 0)
-
-            ForEach(Array(result.displayChanges.enumerated()), id: \.element) { index, change in
-                changeRow(change)
-                    .appearIn(order: index + 1)
-            }
-
-            // Same as the iPhone: a slim card when a native would text it exactly like the fix.
-            if !result.nativeVersion.isEmpty && result.nativeVersion != result.corrected {
-                nativeCard(result.nativeVersion)
-                    .appearIn(order: result.displayChanges.count + 1)
-            } else if result.nativeVersion == result.corrected {
-                nativeSameCard
-                    .appearIn(order: result.displayChanges.count + 1)
-            }
-        }
+    // The small line under 很自然！, or a thank-you after a 👎.
+    private var naturalNote: String {
+        if model.feedback != nil { return "Thanks, marked as wrong." }
+        return model.tone == .casual ? "Sounds natural. Send it." : "Fits a \(model.tone.rawValue) tone. Send it."
     }
 
-    // Slim version of the native card: the fix is already how a native would text it.
-    private var nativeSameCard: some View {
+    private func suggestion(_ result: CheckResult) -> some View {
+        let isError = result.verdict == "error"
+        let last = result.displayChanges.count + 1
+
+        // One sheet: your message marked up, then each change, then the native version.
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(isError ? "有错" : "不太自然")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(isError ? Theme.wrong : Theme.almost)
+                    if model.tone != .casual {        // reminder of which tone was used
+                        Text(model.tone.label)
+                            .font(.caption)
+                            .foregroundStyle(Theme.mutedInk)
+                    }
+                    Spacer()
+                    if model.canRate { ThumbsDownButton(feedback: model.feedback, first: .wrong, size: 26, onRate: model.rate) }
+                    speakButton(result.corrected)
+                }
+                TrackedChanges(original: model.original, corrected: result.corrected)
+                    .font(sentenceFont(for: result))
+                    .textSelection(.enabled)
+                if model.feedback != nil { FeedbackReasons(feedback: model.feedback, onRate: model.rate) }
+            }
+            .padding(.vertical, 12)
+
+            // One row per change: 不 bù → 没 méi + the reason
+            ForEach(Array(result.displayChanges.enumerated()), id: \.element) { index, change in
+                row(order: index + 1) { changeRow(change) }
+            }
+
+            // How a native speaker might say it, with buttons to hear it or send it instead.
+            // If a native would text it exactly like the fix, a slim row says so
+            // (otherwise the missing row looked like something didn't load).
+            if !result.nativeVersion.isEmpty && result.nativeVersion != result.corrected {
+                row(order: last) { nativeRow(result.nativeVersion) }
+            } else if result.nativeVersion == result.corrected {
+                row(order: last) { nativeSameRow }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 2)
+        .appearIn(order: 0)
+    }
+
+    /// One part of the sheet: a thin line on top.
+    private func row<Content: View>(order: Int, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Rectangle().fill(Theme.line).frame(height: 1)
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 10)
+        }
+        .appearIn(order: order)
+    }
+
+    // Slim version of the native row: the fix is already how a native would text it.
+    private var nativeSameRow: some View {
         HStack(spacing: 8) {
             Label("Native speaker", systemImage: "person.wave.2")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.mutedInk)
             Spacer()
             Label("Same as the fix", systemImage: "checkmark")
-                .foregroundStyle(.green)
+                .foregroundStyle(Theme.right)
         }
         .font(.caption)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(cardColor, in: RoundedRectangle(cornerRadius: 12))
     }
 
     // Same rule as the iPhone: long native sentence gets the full width,
     // with the buttons underneath instead of squeezing it into a column.
     @ViewBuilder
-    private func nativeCard(_ native: String) -> some View {
+    private func nativeRow(_ native: String) -> some View {
         let isLong = native.count > 15
         let text = VStack(alignment: .leading, spacing: 2) {
             Label("Native speaker", systemImage: "person.wave.2")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Theme.mutedInk)
             Text(native)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             Text(pinyin(native))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.mutedInk)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -193,8 +196,7 @@ struct ResultView: View {
         let buttons = HStack(spacing: 10) {
             speakButton(native)
             Button("Use this") { onCopy(native) }
-                .buttonStyle(.bordered)
-                .tint(.green)
+                .buttonStyle(OutlineStyle())
         }
 
         Group {
@@ -204,9 +206,6 @@ struct ResultView: View {
                 HStack(spacing: 10) { text; buttons }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(cardColor, in: RoundedRectangle(cornerRadius: 12))
     }
 
     // MARK: - Buttons
@@ -216,18 +215,21 @@ struct ResultView: View {
             if case .suggestion = model.state {
                 Text("Return to replace · Esc to close")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.mutedInk)
             }
             Spacer()
-            Button("Close", action: onClose)
+            Button(action: onClose) { Text("Close").padding(.horizontal, 16).padding(.vertical, 7) }
+                .buttonStyle(KeyStyle())
                 .keyboardShortcut(.cancelAction)          // Esc
             if case .suggestion(let result) = model.state {
-                Button("Replace") { onCopy(result.corrected) }
-                    .keyboardShortcut(.defaultAction)     // Return
-                    .tint(.green)
+                Button { onCopy(result.corrected) } label: {
+                    Text("Replace").padding(.horizontal, 16).padding(.vertical, 7)
+                }
+                .buttonStyle(KeyStyle(filled: true))
+                .keyboardShortcut(.defaultAction)         // Return
             }
         }
-        .controlSize(.large)
+        .font(.body.weight(.medium))
     }
 
     // MARK: - Helpers
@@ -235,12 +237,9 @@ struct ResultView: View {
     private func speakButton(_ text: String) -> some View {
         Button { model.speak(text) } label: {
             Image(systemName: "speaker.wave.2.fill")
-                .font(.footnote)
-                .frame(width: 26, height: 26)
-                .background(.secondary.opacity(0.15), in: Circle())
+                .roundIcon(size: 26)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
         .help("Play pronunciation")
     }
 
@@ -257,7 +256,7 @@ struct ResultView: View {
     private func changeRow(_ change: CheckResult.Change) -> some View {
         let reason = Text(change.reason)
             .font(.callout)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.mutedInk)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
 
@@ -269,24 +268,21 @@ struct ResultView: View {
                 VStack(alignment: .leading, spacing: 6) { sideBySide(change); reason }
             case .long:
                 VStack(alignment: .leading, spacing: 4) {
-                    charsWithPinyin(change.from, color: .red, size: .long)
-                    Image(systemName: "arrow.down").font(.caption).foregroundStyle(.tertiary)
-                    charsWithPinyin(change.to, color: .green, size: .long)
+                    charsWithPinyin(change.from, color: Theme.wrong, size: .long)
+                    Image(systemName: "arrow.down").font(.caption).foregroundStyle(Theme.mutedInk)
+                    charsWithPinyin(change.to, color: Theme.right, size: .long)
                     reason.padding(.top, 2)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(cardColor, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func sideBySide(_ change: CheckResult.Change) -> some View {
         HStack(spacing: 6) {
-            charsWithPinyin(change.from, color: .red)
-            Image(systemName: "arrow.right").font(.caption).foregroundStyle(.tertiary)
-            charsWithPinyin(change.to, color: .green)
+            charsWithPinyin(change.from, color: Theme.wrong)
+            Image(systemName: "arrow.right").font(.caption).foregroundStyle(Theme.mutedInk)
+            charsWithPinyin(change.to, color: Theme.right)
         }
         .fixedSize()
     }
@@ -302,7 +298,7 @@ struct ResultView: View {
             if containsChinese(text) {   // no pinyin under English like "sign up"
                 Text(pinyin(text))
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.mutedInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -312,27 +308,6 @@ struct ResultView: View {
         VStack(spacing: 8, content: content)
             .frame(maxWidth: .infinity, minHeight: 140)
             .padding(14)
-            .background(cardColor, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func trackedChanges(_ segments: [DiffSegment]) -> Text {
-        var line = AttributedString()
-        for segment in segments {
-            var piece = AttributedString(segment.text)
-            switch segment.kind {
-            case .same:
-                break
-            case .removed:
-                piece.foregroundColor = .red
-                piece.strikethroughStyle = .single
-                piece.backgroundColor = .red.opacity(0.15)
-            case .added:
-                piece.foregroundColor = .green
-                piece.backgroundColor = .green.opacity(0.15)
-            }
-            line += piece
-        }
-        return Text(line)
     }
 }
 

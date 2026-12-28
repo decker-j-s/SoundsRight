@@ -44,7 +44,7 @@ enum ClaudeClient {
     }
 
     /// The server's ID for the last saved check (only when sharing is on),
-    /// so Replace / Undo / Use native can be recorded for it.
+    /// so Replace / Undo / Use native and 👎 can be recorded for it.
     static var lastCheckID: String?
 
     /// "Delete my data": the server deletes every check this device shared.
@@ -75,14 +75,34 @@ enum ClaudeClient {
     /// changes for the user.
     static func reportAction(_ action: String) {
         guard let id = lastCheckID else { return }
-        var request = URLRequest(url: URL(string: Secrets.serverURL + "/action")!)
+        report(to: "/action", ["checkId": id, "action": action])
+    }
+
+    /// Tell the server the user tapped 👎 on the last check (or picked a
+    /// reason, or took it back: nil). The values are in Feedback.swift.
+    static func reportFeedback(_ feedback: String?) {
+        guard let id = lastCheckID else { return }
+        // NSNull is how JSONSerialization writes `null`.
+        report(to: "/feedback", ["checkId": id, "feedback": feedback ?? NSNull()])
+    }
+
+    private static var lastReport: Task<Void, Never>?
+
+    /// Sends one small report. Each waits for the one before it, so quick taps
+    /// (👎, then a reason) reach the server in the order they were made.
+    private static func report(to path: String, _ body: [String: Any]) {
+        var request = URLRequest(url: URL(string: Secrets.serverURL + path)!)
         request.httpMethod = "POST"
         request.timeoutInterval = 15
         request.setValue(Secrets.appToken, forHTTPHeaderField: "x-app-token")
         request.setValue(deviceID, forHTTPHeaderField: "x-device-id")
         request.setValue("application/json", forHTTPHeaderField: "content-type")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: ["checkId": id, "action": action])
-        Task { _ = try? await URLSession.shared.data(for: request) }
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        let ready = request, previous = lastReport
+        lastReport = Task {
+            await previous?.value
+            _ = try? await URLSession.shared.data(for: ready)
+        }
     }
 
     enum CheckError: LocalizedError {

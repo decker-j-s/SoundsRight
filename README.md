@@ -31,6 +31,7 @@ I'm learning Mandarin (3rd-year university Chinese plus a summer in Beijing). My
 - **Each change explained:** `不 (bù) → 没 (méi)`: *Use 没, not 不, for things that didn't happen in the past.*
 - **Fill in the gaps:** type English where you don't know the word (我想 sign up 这个课) and it suggests the Chinese (报名, bàomíng), without leaving the conversation for a translator. English words & phrases people normally mix into texts (OK, call, app names) are left alone
 - **Replace / Undo:** swap the fix into the message box, or put the original back
+- **👎:** mark a result as wrong and say why (already fine, wrong meaning, still sounds off, bad explanation). Shown only if you share your checks
 - **Native version:** how a native speaker might phrase it, with pinyin and a "Use this" button
 - **Tone switch: Casual · Polite · Formal.** Casual is texting friends. Polite is for a teacher, boss, or someone older: it catches 你 → 您, blunt requests, and missing apologies, without assuming who you're writing to. Formal is for emails. Plain sentences stay ✓ in every tone; only what's actually too casual gets fixed
 - **Listen:** speaker buttons read the sentence aloud with the built-in Mandarin voice

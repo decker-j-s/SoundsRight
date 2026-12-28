@@ -21,6 +21,24 @@ final class CheckModel: ObservableObject {
         didSet { UserDefaults.standard.set(tone.rawValue, forKey: "tone") }
     }
 
+    // The 👎 on the result that's showing (nil = not tapped). `canRate` is false
+    // when the check wasn't saved (sharing is off): then there's nothing on the
+    // server to mark, so no 👎 shows.
+    @Published private(set) var feedback: Feedback?
+    @Published private(set) var canRate = false
+
+    // The user tapped 👎, picked a reason, or took it back (nil).
+    func rate(_ new: Feedback?) {
+        feedback = new
+        ClaudeClient.reportFeedback(new?.rawValue)
+    }
+
+    // Call before showing a new result, so it starts without a 👎.
+    func startRating() {
+        feedback = nil
+        canRate = ClaudeClient.lastCheckID != nil
+    }
+
     private let speaker = AVSpeechSynthesizer()
 
     func speak(_ text: String) {
@@ -82,6 +100,7 @@ final class ResultWindow {
         Task { @MainActor in
             do {
                 let result = try await ClaudeClient.check(message, tone: model.tone)
+                model.startRating()
                 if result.isUnclear {
                     model.state = .unclear
                 } else if result.isNatural(original: message) {
@@ -125,6 +144,7 @@ final class ResultWindow {
             p.title = "Accuracy Checker"
             p.titlebarAppearsTransparent = true
             p.isMovableByWindowBackground = true
+            p.backgroundColor = NSColor(Theme.page)   // so no gray shows while it resizes
             p.level = .floating                 // stays above your chat app
             // Show up on whatever desktop Space you're on, even over full-screen apps.
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -134,8 +154,10 @@ final class ResultWindow {
             panel = p
             hostingView = host
 
-            // Whenever the result changes, resize the window to fit it.
-            stateWatcher = model.$state.sink { [weak self] _ in self?.fitToContent() }
+            // Whenever the result changes, or a 👎 opens or closes its reasons,
+            // resize the window to fit.
+            stateWatcher = model.$state.combineLatest(model.$feedback)
+                .sink { [weak self] _ in self?.fitToContent() }
         }
         fitToContent()
         panel?.center()
