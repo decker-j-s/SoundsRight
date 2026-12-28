@@ -136,7 +136,10 @@ class Dataset:
     def add_judgment(self, r, judgment):
         """Adds it unless the same person already gave this same answer."""
         # "or None": an empty answer and a missing one count as the same.
-        key = lambda j: (j.get("by"), j.get("verdict"), j.get("corrected") or None, j.get("date"))
+        # A native's date is only the day we imported the sheet, so it doesn't count:
+        # importing the same sheet again on another day must add nothing.
+        key = lambda j: (j.get("by"), j.get("verdict"), j.get("corrected") or None,
+                         None if str(j.get("by")).startswith("native:") else j.get("date"))
         if any(key(j) == key(judgment) for j in r["judgments"]):
             return
         r["judgments"].append({k: v for k, v in judgment.items() if v not in (None, [], "")})
@@ -186,12 +189,20 @@ def import_sheet(ds, path, by):
     wb = openpyxl.load_workbook(path)
     name = Path(path).name
 
+    # The short sheet for more native speakers has a 关于你 tab, where they say
+    # whether we may use their answers. Without a yes, nothing is imported.
+    # Its sentences are test cases, not texts the learner really sent (one that
+    # really was sent is already in the library and keeps its own origin).
+    short = "关于你" in wb.sheetnames
+    if short and by and str(wb["关于你"]["B4"].value or "").strip() != "可以":
+        sys.exit(f"{name}: they haven't said 可以 to using their answers (关于你 tab). Ask them first.")
+
     for row in wb["我的短信"].iter_rows(min_row=3, values_only=True):
         number, message, verdict, fix, note = (list(row) + [None] * 5)[:5]
         if not message or number == "例":
             continue
         written = note and "新写的" in str(note)
-        r = ds.get(str(message), origin="written" if written else "sent")
+        r = ds.get(str(message), origin="made_up" if short else "written" if written else "sent")
         ds.add_source(r, f"{name}#{number}")
         if by and verdict:
             ds.add_judgment(r, {"by": f"native:{by}", "quality": "gold",
