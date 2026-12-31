@@ -1,7 +1,5 @@
 # SoundsRight
 
-*(The code, folders and Xcode project still use the earlier working name, AccuracyKeyboard.)*
-
 **An iPhone keyboard and Mac app that check my Mandarin text messages before I send them, plus an iPhone app that turns my mistakes into practice.**
 
 I'm learning Mandarin (3rd-year university Chinese plus a summer in Beijing). My texts were usually understandable but often 不太自然 ("not quite natural"), and nobody corrects you mid-conversation. So I built a tool that does: type a message, tap **Check**, and see exactly what a native speaker would change, as tracked changes with pinyin and a short reason, while keeping as many of my own words as possible.
