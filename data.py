@@ -28,6 +28,11 @@ One record = one message:
     split      test  = NEVER train on it, only use it to score models
                train = may be used for training (if consent allows)
                Decided once when the message is added, never changed.
+    group      practice = we may look at it and tune the prompt on it
+               score    = kept aside: only used to measure how good the keyboard is.
+                          Don't read these one by one or fix the prompt because of them.
+               New messages are split about half and half. A message can move from
+               score to practice (once it's in the prompt or tests.txt), never back.
     sources    where it came from (file + row)
     judgments  every answer anyone gave, newest last:
         by        native:阿姨 / jacob / claude / user
@@ -73,6 +78,7 @@ def load():
 
 
 def save(records):
+    protect_score(records)
     DATA.parent.mkdir(parents=True, exist_ok=True)
     text = "\n".join(json.dumps(r, ensure_ascii=False) for r in records) + "\n"
     DATA.write_text(text, encoding="utf-8")
@@ -101,9 +107,45 @@ def pick_split(message, from_tests, tests_so_far):
     return "test" if int(hashlib.sha256(message.encode()).hexdigest(), 16) % 10 < 3 else "train"
 
 
+def letters(text):
+    """Only the letters and digits, so 你好！ and 你好 count as the same message."""
+    return "".join(c for c in text.lower() if c.isalnum())
+
+
+def tuned_text():
+    """What the prompt was written or tested with: prompt.md and tests.txt."""
+    files = [HERE / "Keyboard" / "prompt.md", HERE / "tests.txt"]
+    return "\n".join(letters(line) for f in files for line in f.read_text(encoding="utf-8").splitlines())
+
+
+def pick_group(message):
+    """About half practice, half score, picked from the text itself, so
+    nobody chooses and importing it again gives the same answer."""
+    half = int(hashlib.sha256(("group:" + letters(message)).encode()).hexdigest(), 16) % 2
+    return "score" if half else "practice"
+
+
+def protect_score(records):
+    """Moves a message out of the score group if we've already tuned on it: it's
+    in the prompt or tests.txt, or practice has the same text with other punctuation."""
+    tuned = tuned_text()
+    practice = {letters(r["message"]) for r in records if r["group"] == "practice"}
+    for r in records:
+        if r["group"] != "score":
+            continue
+        key = letters(r["message"])
+        if key in practice or key in tuned:
+            r["group"] = "practice"
+        else:
+            r["split"] = "test"   # never train on anything we score with
+
+
 class Dataset:
     def __init__(self):
         self.records = load()
+        # Everything from before 2026-12-31 was already used to tune the prompt.
+        for r in self.records:
+            r.setdefault("group", "practice")
         self.by_message = {r["message"]: r for r in self.records}
         self.added_messages = 0
         self.added_judgments = 0
@@ -114,6 +156,7 @@ class Dataset:
         if r is None:
             r = {"id": f"m{len(self.records) + 1:04d}", "message": message, "tone": tone,
                  "origin": origin, "context": context, "split": pick_split(message, from_tests, sum(1 for x in self.records if x["split"] == "test")),
+                 "group": "practice" if from_tests else pick_group(message),
                  "added": date.today().isoformat(), "sources": [], "judgments": [], "user_action": None}
             self.records.append(r)
             self.by_message[message] = r
@@ -341,6 +384,9 @@ def stats(ds):
     print("  best label:", count(lambda r: best(r)["quality"] if best(r) else "none"))
     print("  origin:    ", count(lambda r: r["origin"]))
     print("  split:     ", count(lambda r: r["split"]))
+    gold = lambda g: sum(1 for r in rs if r["group"] == g and best(r) and best(r)["quality"] == "gold")
+    print("  group:     ", count(lambda r: r["group"]),
+          f"  (native-judged: {gold('practice')} practice, {gold('score')} score)")
     print("  verdict:   ", count(lambda r: best(r)["verdict"] if best(r) else "none"))
     down = [(r["id"], j["feedback"]) for r in rs for j in r["judgments"] if j.get("feedback")]
     if down:
@@ -353,6 +399,8 @@ def stats(ds):
 def show(ds, text):
     for r in ds.records:
         if text in r["message"] or text == r["id"]:
+            if r["group"] == "score":
+                print(f"{r['id']} is in the score group. If you change the prompt because of it, add it to tests.txt.")
             print(json.dumps(r, ensure_ascii=False, indent=2))
 
 
