@@ -88,3 +88,41 @@ ksjdhf 的 sdkfj 了吗 | unclear
 我想中国的夜店和酒吧，这样在美国平常比较无聊 | fix | not: 想念, 这样
 我想中国的夜店和酒吧，美国的跟它们比起来好无聊 | natural
 我好想你 | natural
+
+# From native speakers' answers (December 2026)
+# Fine in casual texts → leave alone
+那个歌很有名 | natural
+我上个星期录了一个我唱的歌 | natural
+我刚考完了期末考试 | natural
+这个菜太辣，我不能吃 | natural
+我刚到家，好累啊 | natural
+你可以帮我吗？ | natural
+# Must still be caught
+你考的怎么样 | fix | has: 得
+他上周不来上课 | fix | has: 没 | not: 不来
+昨天我看电影跟我的朋友 | fix | not: 电影跟
+他是很聪明 | fix | not: 是很
+# Word for word from English: fix the meaning; 不可能来 sounds like "no way"
+我想要去中国早期明年 | fix | has: 明年 | not: 早期, 早点
+今天晚上我不可能来，我有太多了作业 | fix | has: 来不了 | not: 不可能, 太多了作业
+# Same patterns, different words
+那个电影很好看 | natural
+这个太贵了，我不能买 | natural
+我刚写完了作业 | natural
+你昨天睡的怎么样 | fix | has: 得
+我买了两书 | fix | has: 本
+明天的聚会我不可能去，我要上班 | fix | has: 去不了 | not: 不可能
+他不可能喜欢我 | natural
+# 好 = "really" is fine, but not right after 比
+美国的地铁跟中国的比起来好旧 | natural
+他比我好高 | fix | not: 好高
+# Real mistakes close to the "fine" ones above
+我昨天买了一个书 | fix | has: 本
+我不能听懂他说的话 | fix | has: 听不懂
+我刚去了超市买东西了 | fix
+# 很 is fine too: a warmer word is style, not a fix
+WOW，好帅！你很好看 | natural
+你的新发型很漂亮 | natural
+今天的菜很好吃，谢谢你 | natural
+你妹妹好可爱 | natural
+今天我好累，我会早睡觉。 | fix
