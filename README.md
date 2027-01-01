@@ -85,7 +85,7 @@ Design decisions I made along the way:
 - **Privacy:** the API is only called when I tap Check or press the shortcut, never automatically.
 
 ### Testing the prompt
-`check.py` runs the exact same prompt and JSON schema against a labeled test set (`tests.txt`, each line `message | natural`, `message | fix`, or `message | unclear`, optionally with a tone: `message | fix | polite`) and writes an HTML report with the red/green view. A fix test can also check the fix itself: `| has: 订` (the corrected message must contain it) and `| not: 想念` (must not). I used it to tune the prompt and to choose the model and effort level (now 58/58, about 1.5 s per check). The practice graders have their own test sets (`grade-tests.txt`, `drill-grade-tests.txt`).
+`check.py` runs the exact same prompt and JSON schema against a labeled test set (`tests.txt`, each line `message | natural`, `message | fix`, or `message | unclear`, optionally with a tone: `message | fix | polite`) and writes an HTML report with the red/green view. A fix test can also check the fix itself: `| has: 订` (the corrected message must contain it) and `| not: 想念` (must not). I used it to tune the prompt and to choose the model and effort level (now 87/87, about 1.5 s per check). The practice graders have their own test sets (`grade-tests.txt`, `drill-grade-tests.txt`).
 
 ```bash
 python3 check.py --file tests.txt                 # run the test set
